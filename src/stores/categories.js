@@ -25,6 +25,8 @@ export const useCategoriesStore = defineStore('categories', {
         categories: data.categories && Object.keys(data.categories).length > 0 ? data.categories : DEFAULT_CATEGORIES,
         amounts: data.amounts || {},
         initialized: data.initialized || false,
+        loadedFromSupabase: false,
+        _initializing: false,
         undoStack: data.undoStack || [],
         redoStack: data.redoStack || []
       }
@@ -33,6 +35,8 @@ export const useCategoriesStore = defineStore('categories', {
       categories: DEFAULT_CATEGORIES,
       amounts: {},
       initialized: false,
+      loadedFromSupabase: false,
+      _initializing: false,
       undoStack: [],
       redoStack: []
     }
@@ -162,25 +166,32 @@ export const useCategoriesStore = defineStore('categories', {
 
     // Initialize categories with default structure
     async initialize() {
-      await this.loadFromSupabase()
+      if (this._initializing) return
+      this._initializing = true
+      try {
+        await this.loadFromSupabase()
 
-      if (!this.initialized) {
-        // Fall back to localStorage / defaults (already loaded in state())
-        const stored = localStorage.getItem('budgetish-categories')
-        if (stored) {
-          const data = JSON.parse(stored)
-          this.categories = data.categories && Object.keys(data.categories).length > 0 ? data.categories : DEFAULT_CATEGORIES
-          this.amounts = data.amounts || {}
-          this.undoStack = []
-          this.redoStack = []
-        }
         if (!this.initialized) {
-          this.categories = { ...DEFAULT_CATEGORIES }
-          this.resetAmounts()
+          // Fall back to localStorage / defaults (already loaded in state())
+          const stored = localStorage.getItem('budgetish-categories')
+          if (stored) {
+            const data = JSON.parse(stored)
+            this.categories = data.categories && Object.keys(data.categories).length > 0 ? data.categories : { ...DEFAULT_CATEGORIES }
+            this.amounts = data.amounts || {}
+            this.undoStack = []
+            this.redoStack = []
+          } else {
+            this.categories = { ...DEFAULT_CATEGORIES }
+            this.resetAmounts()
+          }
+          this.initialized = true
+          this.saveToLocalStorage()
+          if (this.loadedFromSupabase) {
+            this.saveToSupabase()
+          }
         }
-        this.initialized = true
-        this.saveToLocalStorage()
-        this.saveToSupabase()
+      } finally {
+        this._initializing = false
       }
     },
 

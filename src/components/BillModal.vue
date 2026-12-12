@@ -1,9 +1,9 @@
 <!-- Bill Modal Component -->
 <template>
   <div class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 backdrop-blur-sm">
-    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg mx-4 border border-gray-100 transform transition-all duration-300 scale-100">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg mx-4 border border-gray-100 transform transition-all duration-300 scale-100 flex flex-col max-h-[90vh]">
       <!-- Header -->
-      <div class="bg-gradient-to-r from-blue-500 to-purple-600 rounded-t-2xl p-6 text-white">
+      <div class="bg-gradient-to-r from-blue-500 to-purple-600 rounded-t-2xl p-6 text-white shrink-0">
         <div class="flex items-center space-x-3">
           <div class="w-10 h-10 bg-white bg-opacity-20 rounded-xl flex items-center justify-center">
             <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -15,7 +15,7 @@
       </div>
       
       <!-- Form Content -->
-      <div class="p-6">
+      <div class="p-6 overflow-y-auto">
         <form @submit.prevent="handleSubmit" class="space-y-6">
           <!-- Bill Name -->
           <div>
@@ -191,10 +191,7 @@ const form = ref({
 })
 
 // Update computed properties
-const categories = computed(() => {
-  categoriesStore.initialize()
-  return categoriesStore.getMainCategories
-})
+const categories = computed(() => categoriesStore.getMainCategories)
 
 const subcategories = computed(() => {
   if (!form.value.mainCategory) return []
@@ -203,7 +200,9 @@ const subcategories = computed(() => {
 
 // Initialize form if editing
 onMounted(() => {
-  categoriesStore.initialize()
+  if (!categoriesStore.initialized) {
+    categoriesStore.initialize()
+  }
   billsStore.initialize()
   
   // Set default values
