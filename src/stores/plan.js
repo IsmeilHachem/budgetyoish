@@ -2,179 +2,250 @@ import { defineStore } from 'pinia'
 import { supabase } from '@/utils/supabase'
 import { useAuthStore } from '@/stores/auth'
 import { generateTimestamp } from '@/utils/dateUtils'
-import { PLAN_QUARTERS } from '@/data/spainPlan'
 
-const LS_KEY = 'budgetish-spain-plan'
-const DATA_TYPE = 'spain_plan'
+const LS_KEY = 'budgetish-goal-plan'
+const DATA_TYPE = 'goal_plan'
 
 export const usePlanStore = defineStore('plan', {
   state: () => ({
-    done: {},        // { [taskId]: true }
-    custom: {},      // { [quarterId]: [{ id, text }] }
-    storedQuarters: null, // Array of quarter objects when stored in Supabase/localStorage
-    initialized: false
+    goals: [],          // [{ id, text, status: 'backlog' | 'active' | 'done', quarterId, createdAt, completedAt }]
+    initialized: false,
+    loading: false,
+    loadError: false,
+    loadedUserId: null
   }),
 
   getters: {
-    quarters: (state) =>
-      (Array.isArray(state.storedQuarters) && state.storedQuarters.length > 0
-        ? state.storedQuarters
-        : PLAN_QUARTERS
-      ).map(q => ({
-        ...q,
-        tasks: [
-          ...q.tasks.map(t => ({ ...t, custom: false })),
-          ...(state.custom[q.id] || []).map(t => ({ ...t, custom: true }))
-        ]
-      }))
+    backlogGoals: (state) => state.goals.filter(g => g.status === 'backlog'),
+    goalsForQuarter: (state) => (quarterId) =>
+      state.goals.filter(g => g.quarterId === quarterId && (g.status === 'active' || g.status === 'done')),
+    activeGoalsForQuarter: (state) => (quarterId) =>
+      state.goals.filter(g => g.quarterId === quarterId && g.status === 'active'),
+    doneGoalsForQuarter: (state) => (quarterId) =>
+      state.goals.filter(g => g.quarterId === quarterId && g.status === 'done')
   },
 
   actions: {
+    canSave() {
+      const authStore = useAuthStore()
+      if (authStore.isLoggedIn) {
+        return this.initialized && !this.loadError && this.loadedUserId === authStore.userId
+      }
+      return this.initialized && !this.loadError && this.loadedUserId === null
+    },
+
+    resetState() {
+      if (this._saveTimer) {
+        clearTimeout(this._saveTimer)
+        this._saveTimer = null
+      }
+      this.goals = []
+      this.initialized = false
+      this.loading = false
+      this.loadError = false
+      this.loadedUserId = null
+    },
+
     async loadFromSupabase() {
       const authStore = useAuthStore()
       if (authStore.loading) await authStore.init()
       if (!authStore.isLoggedIn) return
 
+      if (this.loadedUserId !== authStore.userId) {
+        this.resetState()
+      }
+
+      this.loading = true
+      this.loadError = false
+
       const { data, error } = await supabase
         .from('user_data')
         .select('data')
+        .eq('user_id', authStore.userId)
         .eq('data_type', DATA_TYPE)
         .maybeSingle()
 
-      if (error) { console.error('Error loading plan from Supabase:', error); return }
-      if (!data) { this.initialized = true; return } // first run: nothing saved yet, safe to save
+      this.loading = false
+
+      if (error) {
+        console.error('Error loading goal plan from Supabase:', error)
+        this.loadError = true
+        this.initialized = false
+        this.loadedUserId = null
+        return
+      }
+
+      if (!data) {
+        this.goals = []
+        this.loadError = false
+        this.initialized = true
+        this.loadedUserId = authStore.userId
+        this.saveToLocalStorage()
+        return
+      }
 
       const parsed = data.data || {}
-      this.done = parsed.done || {}
-      this.custom = parsed.custom || {}
-      if (Array.isArray(parsed.quarters)) this.storedQuarters = parsed.quarters
+      this.goals = Array.isArray(parsed.goals) ? parsed.goals : []
+      this.loadError = false
       this.initialized = true
+      this.loadedUserId = authStore.userId
       this.saveToLocalStorage()
     },
 
     saveToSupabase() {
       const authStore = useAuthStore()
       if (!authStore.isLoggedIn) return
-      // Never overwrite Supabase before the plan has been loaded — would wipe real data
-      if (!this.initialized) return
+      // Never overwrite Supabase before the plan has been loaded for the current user
+      if (!this.canSave()) return
 
+      const targetUserId = authStore.userId
       if (this._saveTimer) clearTimeout(this._saveTimer)
       this._saveTimer = setTimeout(() => {
-        const payload = { done: this.done, custom: this.custom }
-        if (Array.isArray(this.storedQuarters)) payload.quarters = this.storedQuarters
+        if (!authStore.isLoggedIn || authStore.userId !== targetUserId || !this.canSave()) return
+        const payload = { goals: this.goals }
         supabase.from('user_data').upsert({
-          user_id: authStore.userId,
+          user_id: targetUserId,
           data_type: DATA_TYPE,
           data: payload,
           updated_at: new Date().toISOString()
         }, { onConflict: 'user_id,data_type' }).then(({ error }) => {
-          if (error) console.error('Error saving plan to Supabase:', error)
+          if (error) console.error('Error saving goal plan to Supabase:', error)
         })
       }, 400)
     },
 
     async initialize() {
-      await this.loadFromSupabase()
-      if (!this.initialized) {
-        try {
-          const stored = localStorage.getItem(LS_KEY)
-          if (stored) {
-            const data = JSON.parse(stored)
-            this.done = data.done || {}
-            this.custom = data.custom || {}
-            if (Array.isArray(data.quarters)) this.storedQuarters = data.quarters
-          }
-        } catch (error) {
-          console.error('Error loading plan from localStorage:', error)
+      const authStore = useAuthStore()
+      if (authStore.loading) await authStore.init()
+
+      if (authStore.isLoggedIn) {
+        if (this.initialized && !this.loadError && this.loadedUserId === authStore.userId) {
+          return
         }
-        this.initialized = true
-        this.saveToLocalStorage()
+        await this.loadFromSupabase()
+        return
       }
+
+      if (this.loadedUserId !== null) {
+        this.resetState()
+      }
+      if (this.initialized) return
+
+      try {
+        const stored = localStorage.getItem(LS_KEY)
+        if (stored) {
+          const data = JSON.parse(stored)
+          this.goals = Array.isArray(data.goals) ? data.goals : []
+        } else {
+          this.goals = []
+        }
+      } catch (error) {
+        console.error('Error loading goal plan from localStorage:', error)
+        this.goals = []
+      }
+      this.loadError = false
+      this.initialized = true
+      this.loadedUserId = null
+      this.saveToLocalStorage()
     },
 
     saveToLocalStorage() {
+      if (!this.canSave()) return
       try {
-        const payload = { done: this.done, custom: this.custom }
-        if (Array.isArray(this.storedQuarters)) payload.quarters = this.storedQuarters
+        const payload = { goals: this.goals }
         localStorage.setItem(LS_KEY, JSON.stringify(payload))
       } catch (error) {
-        console.error('Error saving plan to localStorage:', error)
+        console.error('Error saving goal plan to localStorage:', error)
       }
     },
 
-    persist() { this.saveToLocalStorage(); this.saveToSupabase() },
-
-    toggle(taskId) {
-      this.done = { ...this.done, [taskId]: !this.done[taskId] }
-      this.persist()
+    persist() {
+      if (!this.canSave()) return false
+      this.saveToLocalStorage()
+      this.saveToSupabase()
+      return true
     },
 
-    addTask(quarterId, text) {
+    addGoal(text, quarterId = null) {
+      if (!this.canSave()) return null
+      const t = (text || '').trim()
+      if (!t) return null
+      const randomSuffix = Math.random().toString(36).slice(2, 7)
+      const goal = {
+        id: `g-${generateTimestamp()}-${randomSuffix}`,
+        text: t,
+        status: quarterId ? 'active' : 'backlog',
+        quarterId: quarterId || null,
+        createdAt: new Date().toISOString(),
+        completedAt: null
+      }
+      this.goals = [...this.goals, goal]
+      this.persist()
+      return goal
+    },
+
+    updateGoal(id, text) {
+      if (!this.canSave()) return false
       const t = (text || '').trim()
       if (!t) return false
-      const list = this.custom[quarterId] || []
-      const randomSuffix = Math.random().toString(36).slice(2, 7)
-      this.custom = { ...this.custom, [quarterId]: [...list, { id: `c-${generateTimestamp()}-${randomSuffix}`, text: t }] }
+      const exists = this.goals.some(g => g.id === id)
+      if (!exists) return false
+      this.goals = this.goals.map(g => (g.id === id ? { ...g, text: t } : g))
       this.persist()
       return true
     },
 
-    updateTask(quarterId, taskId, text) {
-      const t = (text || '').trim()
-      if (!t) return false
-      if ((this.custom[quarterId] || []).some(item => item.id === taskId)) {
-        this.custom = {
-          ...this.custom,
-          [quarterId]: this.custom[quarterId].map(item =>
-            item.id === taskId ? { ...item, text: t } : item
-          )
-        }
-        this.persist()
-        return true
-      }
-      if (Array.isArray(this.storedQuarters)) {
-        let updated = false
-        this.storedQuarters = this.storedQuarters.map(q => {
-          if (q.id !== quarterId) return q
-          return {
-            ...q,
-            tasks: (q.tasks || []).map(item => {
-              if (item.id === taskId) {
-                updated = true
-                return { ...item, text: t }
-              }
-              return item
-            })
-          }
-        })
-        if (updated) {
-          this.persist()
-          return true
-        }
-      }
-      return false
+    removeGoal(id) {
+      if (!this.canSave()) return false
+      const exists = this.goals.some(g => g.id === id)
+      if (!exists) return false
+      this.goals = this.goals.filter(g => g.id !== id)
+      this.persist()
+      return true
     },
 
-    removeTask(quarterId, taskId) {
-      if (this.custom[quarterId]) {
-        this.custom = { ...this.custom, [quarterId]: this.custom[quarterId].filter(t => t.id !== taskId) }
-      }
-      if (Array.isArray(this.storedQuarters)) {
-        this.storedQuarters = this.storedQuarters.map(q =>
-          q.id === quarterId
-            ? { ...q, tasks: (q.tasks || []).filter(t => t.id !== taskId) }
-            : q
-        )
-      }
-      const { [taskId]: _removed, ...rest } = this.done
-      this.done = rest
+    activateGoal(id, quarterId) {
+      if (!this.canSave() || !quarterId) return false
+      const exists = this.goals.some(g => g.id === id)
+      if (!exists) return false
+      this.goals = this.goals.map(g =>
+        g.id === id
+          ? { ...g, status: 'active', quarterId, completedAt: null }
+          : g
+      )
       this.persist()
+      return true
     },
 
-    reset() {
-      this.done = {}
-      this.custom = {}
+    returnToBacklog(id) {
+      if (!this.canSave()) return false
+      const exists = this.goals.some(g => g.id === id)
+      if (!exists) return false
+      this.goals = this.goals.map(g =>
+        g.id === id
+          ? { ...g, status: 'backlog', quarterId: null, completedAt: null }
+          : g
+      )
       this.persist()
+      return true
+    },
+
+    toggleGoalDone(id, quarterId) {
+      if (!this.canSave()) return false
+      const target = this.goals.find(g => g.id === id)
+      if (!target) return false
+      const nextDone = target.status !== 'done'
+      this.goals = this.goals.map(g => {
+        if (g.id !== id) return g
+        return {
+          ...g,
+          status: nextDone ? 'done' : 'active',
+          quarterId: g.quarterId || quarterId || null,
+          completedAt: nextDone ? new Date().toISOString() : null
+        }
+      })
+      this.persist()
+      return true
     }
   }
 })

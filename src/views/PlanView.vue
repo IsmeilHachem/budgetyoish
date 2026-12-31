@@ -2,215 +2,367 @@
   <div class="min-h-screen bg-slate-950">
     <div class="w-full px-4 md:px-6 lg:px-8 py-8 space-y-8">
 
-      <!-- Header Card -->
+      <!-- Header Card: Destination & Target Date -->
       <div class="bg-gradient-to-br from-indigo-950 via-slate-900 to-slate-900 rounded-2xl shadow-xl p-6 sm:p-8 border border-indigo-900">
-        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
           <div class="flex items-center space-x-4">
             <div class="w-14 h-14 bg-gradient-to-r from-indigo-500 to-purple-600 rounded-2xl flex items-center justify-center shadow-lg text-3xl shrink-0">
               🗺️
             </div>
             <div>
               <h1 class="text-3xl sm:text-4xl font-bold text-white tracking-tight">
-                {{ debtPlanStore.goalLabel ? `${debtPlanStore.goalLabel} Plan` : 'Milestone Plan' }}
+                {{ debtPlanStore.goalLabel ? `${debtPlanStore.goalLabel} Plan` : 'Goal Plan' }}
               </h1>
               <p class="text-slate-300 mt-1 text-sm sm:text-base">
-                Road to {{ debtPlanStore.goalLabel || 'Your Goal' }}
+                <template v-if="debtPlanStore.goalLabel && debtPlanStore.goalMonth">
+                  Road to {{ debtPlanStore.goalLabel }} · Target {{ formatMonth(debtPlanStore.goalMonth) }}
+                </template>
+                <template v-else-if="debtPlanStore.goalLabel">
+                  Road to {{ debtPlanStore.goalLabel }}
+                </template>
+                <template v-else-if="debtPlanStore.goalMonth">
+                  Target {{ formatMonth(debtPlanStore.goalMonth) }}
+                </template>
+                <template v-else>
+                  Set your destination and target date, then pick your quarterly goals
+                </template>
               </p>
             </div>
           </div>
+
+          <!-- Destination & Target Date Inputs (shared with Debt page) -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full lg:w-auto lg:min-w-[380px]">
+            <div>
+              <label for="plan-destination" class="block text-[11px] font-semibold text-indigo-300 uppercase tracking-wide mb-1">
+                Destination
+              </label>
+              <input
+                id="plan-destination"
+                type="text"
+                :value="debtPlanStore.goalLabel"
+                :disabled="!canEditDestination"
+                @input="debtPlanStore.setGoal($event.target.value, debtPlanStore.goalMonth)"
+                placeholder="e.g. Move to Lisbon"
+                class="w-full bg-slate-900/90 border border-slate-700 focus:border-indigo-500 rounded-xl px-3 py-2 text-slate-200 text-sm focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed"
+              />
+            </div>
+            <div>
+              <label for="plan-target-month" class="block text-[11px] font-semibold text-indigo-300 uppercase tracking-wide mb-1">
+                Target Date
+              </label>
+              <input
+                id="plan-target-month"
+                type="month"
+                :value="debtPlanStore.goalMonth"
+                :disabled="!canEditDestination"
+                @input="debtPlanStore.setGoal(debtPlanStore.goalLabel, $event.target.value)"
+                class="w-full bg-slate-900/90 border border-slate-700 focus:border-indigo-500 rounded-xl px-3 py-2 text-slate-200 text-sm focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed"
+              />
+            </div>
+            <div v-if="debtPlanStore.loadError" class="sm:col-span-2 flex items-center justify-between gap-2 text-xs text-red-400">
+              <span>Could not load destination settings from Debt Plan. Editing destination is disabled to protect your saved data.</span>
+              <button
+                type="button"
+                @click="debtPlanStore.initialize()"
+                class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium shrink-0"
+              >
+                Retry
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
-      <!-- Overall Progress Card -->
-      <div class="bg-slate-800 rounded-2xl shadow-xl p-6 border border-slate-700">
-        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-3">
-          <div>
-            <h2 class="text-lg font-bold text-white">Overall Progress</h2>
-            <p class="text-sm text-slate-400">Quarterly milestones to departure</p>
-          </div>
-          <div class="text-sm font-semibold text-indigo-400">
-            {{ totals.done }} of {{ totals.all }} done ({{ totals.pct }}%)
-          </div>
-        </div>
-        <div class="w-full bg-slate-700 rounded-full h-3 overflow-hidden">
-          <div
-            class="bg-gradient-to-r from-indigo-500 to-purple-600 h-full rounded-full transition-all duration-300"
-            :style="{ width: totals.pct + '%' }"
-          ></div>
-        </div>
+      <!-- Loading State -->
+      <div
+        v-if="plan.loading && !plan.initialized"
+        class="bg-slate-800 rounded-2xl shadow-xl p-8 border border-slate-700 text-center text-slate-400 text-sm"
+      >
+        Loading your goal plan...
       </div>
 
-      <!-- Quarter Cards List -->
-      <div class="space-y-4">
-        <div
-          v-for="q in view"
-          :key="q.id"
-          class="bg-slate-800 rounded-2xl shadow-xl border border-slate-700 overflow-hidden transition-colors"
-          :style="q.id === currentQuarterId ? { borderColor: '#f2b705' } : {}"
+      <!-- Load Error State (Blocks editing, does NOT show empty state) -->
+      <div
+        v-else-if="plan.loadError || !plan.initialized"
+        class="bg-slate-800 rounded-2xl shadow-xl p-8 border border-red-800/80 text-center space-y-4"
+      >
+        <div class="w-12 h-12 bg-red-500/10 text-red-400 rounded-2xl flex items-center justify-center mx-auto text-2xl">
+          ⚠️
+        </div>
+        <div>
+          <h2 class="text-lg font-bold text-white">Unable to Load Your Goal Plan</h2>
+          <p class="text-sm text-slate-400 mt-1 max-w-md mx-auto">
+            We couldn't load your saved goals right now. Editing is disabled so your saved plan is never overwritten.
+          </p>
+        </div>
+        <button
+          type="button"
+          @click="retryLoad"
+          class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold rounded-xl shadow transition-colors"
         >
-          <!-- Quarter Card Header Button -->
-          <button
-            type="button"
-            :aria-expanded="openIds.has(q.id)"
-            @click="toggleOpen(q.id)"
-            class="w-full p-4 sm:p-6 text-left flex flex-col gap-2.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 transition-colors hover:bg-slate-750"
-          >
-            <div class="flex items-center justify-between gap-2">
-              <div class="flex items-center gap-2 flex-wrap min-w-0">
-                <span class="text-base sm:text-lg font-bold text-white">{{ q.label }}</span>
+          Retry
+        </button>
+      </div>
+
+      <!-- Loaded Content -->
+      <template v-else>
+        <!-- Friendly Empty State Banner for New Users -->
+        <div
+          v-if="plan.goals.length === 0"
+          class="bg-slate-800 rounded-2xl shadow-xl p-6 sm:p-8 border border-slate-700 text-center space-y-3"
+        >
+          <div class="w-14 h-14 bg-indigo-500/10 text-indigo-400 rounded-2xl flex items-center justify-center mx-auto text-3xl">
+            ✨
+          </div>
+          <h2 class="text-xl font-bold text-white">Start Your Goal List</h2>
+          <p class="text-sm text-slate-400 max-w-lg mx-auto">
+            Add everything you want to accomplish to your Goal List below, then pick 10–15 active goals to focus on in {{ currentQuarterLabel }}.
+          </p>
+        </div>
+
+        <!-- Replacement Prompt Banner (when a goal was just marked done and backlog has items) -->
+        <div
+          v-if="showReplacementPrompt && backlogGoals.length > 0"
+          class="bg-indigo-950/60 border border-indigo-700/80 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+        >
+          <div class="text-sm text-indigo-200">
+            🎉 Goal completed! Ready to pick a replacement from your Goal List for <strong>{{ currentQuarterLabel }}</strong>?
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              @click="scrollToBacklog"
+              class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold rounded-xl transition-colors"
+            >
+              Pick from Goal List
+            </button>
+            <button
+              type="button"
+              @click="showReplacementPrompt = false"
+              class="text-slate-400 hover:text-slate-200 text-xs px-2 py-1"
+              aria-label="Dismiss"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+
+        <!-- Section 1: Active Goals for Current Quarter -->
+        <div
+          class="bg-slate-800 rounded-2xl shadow-xl p-6 border border-slate-700 space-y-4"
+          :style="{ borderColor: '#f2b705' }"
+        >
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div>
+              <div class="flex items-center gap-2 flex-wrap">
+                <h2 class="text-lg sm:text-xl font-bold text-white">{{ currentQuarterLabel }} Goals</h2>
                 <span
-                  v-if="q.id === currentQuarterId"
                   class="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold text-amber-300 border bg-amber-500/10"
                   :style="{ borderColor: '#f2b705' }"
                 >
-                  Now
+                  Current Quarter
                 </span>
               </div>
-              <div class="flex items-center gap-3 shrink-0">
-                <span class="text-xs sm:text-sm font-semibold text-slate-300">
-                  {{ q.doneCount }}/{{ q.tasks.length }}
-                </span>
-                <span
-                  class="text-slate-400 text-xs transition-transform duration-200"
-                  :class="{ 'rotate-180': openIds.has(q.id) }"
-                >
-                  ▼
-                </span>
-              </div>
+              <p class="text-xs sm:text-sm text-slate-400 mt-0.5">
+                {{ activeQuarterGoals.length }} active · {{ doneQuarterGoals.length }} completed (suggested: 10–15 active goals)
+              </p>
             </div>
-
-            <div class="text-xs sm:text-sm text-slate-400">
-              {{ q.theme }}
+            <div class="text-sm font-semibold text-indigo-400">
+              {{ doneQuarterGoals.length }} of {{ quarterGoals.length }} done ({{ quarterPct }}%)
             </div>
+          </div>
 
-            <!-- Quarter mini progress bar -->
-            <div class="w-full bg-slate-700 rounded-full h-1.5 overflow-hidden">
-              <div
-                class="bg-indigo-500 h-full rounded-full transition-all duration-300"
-                :style="{ width: (q.tasks.length ? Math.round((q.doneCount / q.tasks.length) * 100) : 0) + '%' }"
-              ></div>
-            </div>
-          </button>
+          <!-- Quarter Progress Bar -->
+          <div class="w-full bg-slate-700 rounded-full h-2.5 overflow-hidden">
+            <div
+              class="bg-gradient-to-r from-indigo-500 to-purple-600 h-full rounded-full transition-all duration-300"
+              :style="{ width: quarterPct + '%' }"
+            ></div>
+          </div>
 
-          <!-- Quarter Tasks Content -->
+          <!-- Empty Quarter Message -->
           <div
-            v-if="openIds.has(q.id)"
-            class="px-4 pb-5 sm:px-6 sm:pb-6 border-t border-slate-700/60 pt-4 space-y-3"
+            v-if="quarterGoals.length === 0"
+            class="py-6 text-center text-sm text-slate-400 bg-slate-900/50 rounded-xl border border-slate-700/60"
           >
-            <!-- Task Checklist -->
-            <div class="space-y-2">
-              <div
-                v-for="t in q.tasks"
-                :key="t.id"
-                class="flex items-start justify-between gap-3 p-2.5 rounded-xl hover:bg-slate-750 transition-colors"
-              >
-                <div class="flex items-start gap-3 min-w-0 flex-1">
-                  <input
-                    type="checkbox"
-                    :id="'task-' + t.id"
-                    :checked="t.done"
-                    :disabled="isAuto(t)"
-                    @change="plan.toggle(t.id)"
-                    class="mt-1 w-4 h-4 rounded text-indigo-600 bg-slate-900 border-slate-600 focus:ring-indigo-500 focus:ring-offset-slate-800 disabled:opacity-60 cursor-pointer disabled:cursor-not-allowed shrink-0"
-                  />
-                  <div class="min-w-0 flex-1">
-                    <input
-                      v-if="editingId === t.id"
-                      type="text"
-                      v-model="editingText"
-                      :ref="setEditInputRef"
-                      @keydown.enter.prevent="saveEdit(q.id, t.id)"
-                      @keydown.esc.prevent="cancelEdit"
-                      @blur="onEditBlur(q.id, t.id)"
-                      aria-label="Edit task"
-                      class="w-full bg-slate-900 border border-indigo-500 rounded-lg px-2.5 py-1 text-sm text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                    />
-                    <label
-                      v-else
-                      :for="'task-' + t.id"
-                      class="text-sm block cursor-pointer select-none transition-colors"
-                      :class="t.done ? 'line-through text-slate-500' : 'text-slate-200'"
-                    >
-                      {{ t.text }}
-                    </label>
-                    <div v-if="isAuto(t) || isOverdue(t) || dueMonth(t)" class="mt-0.5">
-                      <span
-                        v-if="isAuto(t)"
-                        class="text-xs text-emerald-400 font-medium"
-                      >
-                        paid off in Debt Plan
-                      </span>
-                      <span
-                        v-else-if="isOverdue(t)"
-                        class="text-xs font-medium"
-                        :style="{ color: '#f2b705' }"
-                      >
-                        overdue · planned {{ formatMonth(dueMonth(t)) }}
-                      </span>
-                      <span
-                        v-else-if="dueMonth(t)"
-                        class="text-xs text-slate-400"
-                      >
-                        planned {{ formatMonth(dueMonth(t)) }}
-                      </span>
-                    </div>
-                  </div>
-                </div>
+            No goals picked for {{ currentQuarterLabel }} yet. Pick goals from your Goal List below or add one directly.
+          </div>
 
-                <!-- Task Edit & Remove Buttons -->
-                <div class="flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    @click="startEdit(t)"
-                    class="text-slate-400 hover:text-indigo-400 p-1 text-sm rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 transition-colors"
-                    aria-label="Edit task"
-                    title="Edit task"
+          <!-- Quarter Goals Checklist -->
+          <div v-else class="space-y-2">
+            <div
+              v-for="g in quarterGoals"
+              :key="g.id"
+              class="flex items-start justify-between gap-3 p-2.5 rounded-xl bg-slate-900/50 hover:bg-slate-750 border border-slate-700/50 transition-colors"
+            >
+              <div class="flex items-start gap-3 min-w-0 flex-1">
+                <input
+                  type="checkbox"
+                  :id="'goal-' + g.id"
+                  :checked="g.status === 'done'"
+                  @change="onToggleDone(g)"
+                  class="mt-1 w-4 h-4 rounded text-indigo-600 bg-slate-900 border-slate-600 focus:ring-indigo-500 focus:ring-offset-slate-800 cursor-pointer shrink-0"
+                />
+                <div class="min-w-0 flex-1">
+                  <input
+                    v-if="editingId === g.id"
+                    type="text"
+                    v-model="editingText"
+                    :ref="setEditInputRef"
+                    @keydown.enter.prevent="saveEdit(g.id)"
+                    @keydown.esc.prevent="cancelEdit"
+                    @blur="onEditBlur(g.id)"
+                    aria-label="Edit goal"
+                    class="w-full bg-slate-900 border border-indigo-500 rounded-lg px-2.5 py-1 text-sm text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                  />
+                  <label
+                    v-else
+                    :for="'goal-' + g.id"
+                    class="text-sm block cursor-pointer select-none transition-colors break-words"
+                    :class="g.status === 'done' ? 'line-through text-slate-500' : 'text-slate-200'"
                   >
-                    ✎
-                  </button>
-                  <button
-                    type="button"
-                    @click="confirmRemove(q.id, t.id)"
-                    class="text-slate-400 hover:text-red-400 p-1 text-sm rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400 transition-colors"
-                    aria-label="Remove task"
-                    title="Remove task"
-                  >
-                    ✕
-                  </button>
+                    {{ g.text }}
+                  </label>
                 </div>
               </div>
-            </div>
 
-            <!-- Add Task Form -->
-            <form @submit.prevent="add(q.id)" class="flex items-center gap-2 pt-2">
-              <input
-                type="text"
-                v-model="drafts[q.id]"
-                placeholder="Add a task..."
-                aria-label="Add a task"
-                class="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
-              />
-              <button
-                type="submit"
-                class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold rounded-xl shadow transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 shrink-0"
-              >
-                Add
-              </button>
-            </form>
+              <!-- Actions: Return to list, Edit, Remove -->
+              <div class="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  @click="plan.returnToBacklog(g.id)"
+                  class="text-slate-400 hover:text-amber-300 px-2 py-1 text-xs rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 transition-colors"
+                  aria-label="Return goal to list"
+                  title="Return to Goal List"
+                >
+                  ↩ List
+                </button>
+                <button
+                  type="button"
+                  @click="startEdit(g)"
+                  class="text-slate-400 hover:text-indigo-400 p-1.5 text-sm rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 transition-colors"
+                  aria-label="Edit goal"
+                  title="Edit goal"
+                >
+                  ✎
+                </button>
+                <button
+                  type="button"
+                  @click="confirmRemove(g.id)"
+                  class="text-slate-400 hover:text-red-400 p-1.5 text-sm rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400 transition-colors"
+                  aria-label="Remove goal"
+                  title="Remove goal"
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
           </div>
         </div>
-      </div>
 
-      <!-- Reset Progress Button -->
-      <div class="flex justify-center pt-4 pb-8">
-        <button
-          type="button"
-          @click="confirmReset"
-          class="text-xs sm:text-sm text-slate-500 hover:text-red-400 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400 rounded px-3 py-1.5"
+        <!-- Section 2: Goal List (Backlog) -->
+        <div
+          id="goal-backlog-section"
+          class="bg-slate-800 rounded-2xl shadow-xl p-6 border border-slate-700 space-y-4"
         >
-          Reset all progress
-        </button>
-      </div>
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div>
+              <h2 class="text-lg sm:text-xl font-bold text-white">Goal List</h2>
+              <p class="text-xs sm:text-sm text-slate-400 mt-0.5">
+                Your backlog of goals. Pick goals from here to work on in {{ currentQuarterLabel }}.
+              </p>
+            </div>
+            <div class="text-xs sm:text-sm font-semibold text-slate-400">
+              {{ backlogGoals.length }} {{ backlogGoals.length === 1 ? 'goal' : 'goals' }} in list
+            </div>
+          </div>
+
+          <!-- Add Goal Form -->
+          <form @submit.prevent="addBacklogGoal" class="flex items-center gap-2">
+            <input
+              type="text"
+              v-model="newGoalText"
+              placeholder="Add a goal to your list..."
+              aria-label="Add a goal to your list"
+              class="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+            />
+            <button
+              type="submit"
+              class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold rounded-xl shadow transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 shrink-0"
+            >
+              Add
+            </button>
+          </form>
+
+          <!-- Empty Backlog Notice -->
+          <div
+            v-if="backlogGoals.length === 0"
+            class="py-6 text-center text-sm text-slate-400 bg-slate-900/50 rounded-xl border border-slate-700/60"
+          >
+            Your Goal List is empty. Use the box above to add goals.
+          </div>
+
+          <!-- Backlog Items -->
+          <div v-else class="space-y-2">
+            <div
+              v-for="g in backlogGoals"
+              :key="g.id"
+              class="flex items-start justify-between gap-3 p-2.5 rounded-xl bg-slate-900/50 hover:bg-slate-750 border border-slate-700/50 transition-colors"
+            >
+              <div class="min-w-0 flex-1 py-0.5">
+                <input
+                  v-if="editingId === g.id"
+                  type="text"
+                  v-model="editingText"
+                  :ref="setEditInputRef"
+                  @keydown.enter.prevent="saveEdit(g.id)"
+                  @keydown.esc.prevent="cancelEdit"
+                  @blur="onEditBlur(g.id)"
+                  aria-label="Edit goal"
+                  class="w-full bg-slate-900 border border-indigo-500 rounded-lg px-2.5 py-1 text-sm text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                />
+                <span
+                  v-else
+                  class="text-sm text-slate-200 block break-words"
+                >
+                  {{ g.text }}
+                </span>
+              </div>
+
+              <!-- Actions: Pick for Quarter, Edit, Remove -->
+              <div class="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  @click="pickForQuarter(g.id)"
+                  class="px-2.5 py-1 bg-indigo-600/20 hover:bg-indigo-600 text-indigo-300 hover:text-white border border-indigo-500/40 rounded-lg text-xs font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+                  :aria-label="'Pick goal for ' + currentQuarterLabel"
+                  :title="'Pick for ' + currentQuarterLabel"
+                >
+                  + {{ currentQuarterLabel }}
+                </button>
+                <button
+                  type="button"
+                  @click="startEdit(g)"
+                  class="text-slate-400 hover:text-indigo-400 p-1.5 text-sm rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 transition-colors"
+                  aria-label="Edit goal"
+                  title="Edit goal"
+                >
+                  ✎
+                </button>
+                <button
+                  type="button"
+                  @click="confirmRemove(g.id)"
+                  class="text-slate-400 hover:text-red-400 p-1.5 text-sm rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400 transition-colors"
+                  aria-label="Remove goal"
+                  title="Remove goal"
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </template>
 
     </div>
   </div>
@@ -226,47 +378,33 @@ const authStore = useAuthStore()
 const plan = usePlanStore()
 const debtPlanStore = useDebtPlanStore()
 
-// Mirror DebtPlan.vue's auth watch exactly; initialize both stores
 watch(
   () => authStore.isLoggedIn,
-  async (loggedIn) => {
-    if (loggedIn) {
-      await Promise.all([plan.initialize(), debtPlanStore.initialize()])
-    } else {
-      await Promise.all([plan.initialize(), debtPlanStore.initialize()])
-    }
+  async () => {
+    await Promise.all([plan.initialize(), debtPlanStore.initialize()])
   },
   { immediate: true }
 )
 
 const now = new Date()
-const currentYm = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
-const currentQuarterId = `${now.getFullYear()}-Q${Math.floor(now.getMonth() / 3) + 1}`
+const currentQuarterNum = Math.floor(now.getMonth() / 3) + 1
+const currentQuarterId = `${now.getFullYear()}-Q${currentQuarterNum}`
+const currentQuarterLabel = `Q${currentQuarterNum} ${now.getFullYear()}`
 
-function matchedDebt(task) {
-  if (!task.debtMatch) return null
-  return debtPlanStore.debts.find(d => (d.name || '').toLowerCase().includes(task.debtMatch)) || null
-}
+const canEditDestination = computed(() =>
+  debtPlanStore.initialized && !debtPlanStore.loading && !debtPlanStore.loadError
+)
 
-function dueMonth(task) {
-  const d = matchedDebt(task)
-  return d ? (debtPlanStore.result?.payoffMonth?.[d.id] || null) : (task.due || null)
-}
+const backlogGoals = computed(() => plan.backlogGoals)
+const quarterGoals = computed(() => plan.goalsForQuarter(currentQuarterId))
+const activeQuarterGoals = computed(() => plan.activeGoalsForQuarter(currentQuarterId))
+const doneQuarterGoals = computed(() => plan.doneGoalsForQuarter(currentQuarterId))
 
-function isDone(task) {
-  if (plan.done[task.id]) return true
-  const d = matchedDebt(task)
-  return !!d && d.balance !== '' && Number(d.balance) <= 0
-}
-
-function isAuto(task) {
-  return !plan.done[task.id] && isDone(task)
-}
-
-function isOverdue(task) {
-  const due = dueMonth(task)
-  return !isDone(task) && !!due && currentYm > due
-}
+const quarterPct = computed(() => {
+  const total = quarterGoals.value.length
+  if (!total) return 0
+  return Math.round((doneQuarterGoals.value.length / total) * 100)
+})
 
 function formatMonth(ym) {
   if (!ym) return ''
@@ -274,35 +412,38 @@ function formatMonth(ym) {
   return new Date(y, m - 1, 1).toLocaleString('en-US', { month: 'short', year: 'numeric' })
 }
 
-const view = computed(() => plan.quarters.map(q => {
-  const tasks = q.tasks.map(t => ({ ...t, done: isDone(t) }))
-  return { ...q, tasks, doneCount: tasks.filter(t => t.done).length }
-}))
-
-const totals = computed(() => {
-  const all = view.value.reduce((n, q) => n + q.tasks.length, 0)
-  const done = view.value.reduce((n, q) => n + q.doneCount, 0)
-  return { all, done, pct: all ? Math.round((done / all) * 100) : 0 }
-})
-
-const openIds = ref(new Set([currentQuarterId]))
-
-function toggleOpen(id) {
-  const next = new Set(openIds.value)
-  if (next.has(id)) {
-    next.delete(id)
-  } else {
-    next.add(id)
-  }
-  openIds.value = next
+async function retryLoad() {
+  await Promise.all([plan.initialize(), debtPlanStore.initialize()])
 }
 
-const drafts = ref({})
+const newGoalText = ref('')
+const showReplacementPrompt = ref(false)
 
-function add(qid) {
-  if (plan.addTask(qid, drafts.value[qid])) {
-    drafts.value = { ...drafts.value, [qid]: '' }
+function addBacklogGoal() {
+  if (plan.addGoal(newGoalText.value)) {
+    newGoalText.value = ''
   }
+}
+
+function pickForQuarter(id) {
+  if (plan.activateGoal(id, currentQuarterId)) {
+    showReplacementPrompt.value = false
+  }
+}
+
+function onToggleDone(goal) {
+  const wasDone = goal.status === 'done'
+  if (plan.toggleGoalDone(goal.id, currentQuarterId)) {
+    if (!wasDone && backlogGoals.value.length > 0) {
+      showReplacementPrompt.value = true
+    }
+  }
+}
+
+function scrollToBacklog() {
+  showReplacementPrompt.value = false
+  const el = document.getElementById('goal-backlog-section')
+  if (el) el.scrollIntoView({ behavior: 'smooth' })
 }
 
 const editingId = ref(null)
@@ -314,10 +455,10 @@ function setEditInputRef(el) {
   editInputEl = el
 }
 
-function startEdit(task) {
+function startEdit(goal) {
   cancelingEdit = false
-  editingId.value = task.id
-  editingText.value = task.text
+  editingId.value = goal.id
+  editingText.value = goal.text
   nextTick(() => {
     if (editInputEl) {
       editInputEl.focus()
@@ -326,11 +467,11 @@ function startEdit(task) {
   })
 }
 
-function saveEdit(qid, tid) {
-  if (editingId.value !== tid) return
+function saveEdit(id) {
+  if (editingId.value !== id) return
   const trimmed = (editingText.value || '').trim()
   if (trimmed) {
-    plan.updateTask(qid, tid, trimmed)
+    plan.updateGoal(id, trimmed)
   }
   editingId.value = null
   editingText.value = ''
@@ -342,27 +483,21 @@ function cancelEdit() {
   editingText.value = ''
 }
 
-function onEditBlur(qid, tid) {
+function onEditBlur(id) {
   if (cancelingEdit) {
     cancelingEdit = false
     return
   }
-  saveEdit(qid, tid)
+  saveEdit(id)
 }
 
-function confirmRemove(qid, tid) {
-  if (window.confirm('Remove this task? Original tasks cannot be restored.')) {
-    if (editingId.value === tid) {
+function confirmRemove(id) {
+  if (window.confirm('Remove this goal? This cannot be undone.')) {
+    if (editingId.value === id) {
       editingId.value = null
       editingText.value = ''
     }
-    plan.removeTask(qid, tid)
-  }
-}
-
-function confirmReset() {
-  if (window.confirm('Clear all checkmarks and custom tasks?')) {
-    plan.reset()
+    plan.removeGoal(id)
   }
 }
 </script>

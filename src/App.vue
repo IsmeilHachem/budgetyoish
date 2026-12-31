@@ -124,9 +124,7 @@ const allRoutes = [
   { path: '/reflections', name: 'Reflect', icon: '💭' }
 ]
 
-const routes = computed(() =>
-  allRoutes.filter(r => r.path !== '/plan' || planStore.quarters.length > 0)
-)
+const routes = computed(() => allRoutes)
 
 function isRouteActive(path) {
   if (path === '/reflections') {
@@ -136,6 +134,7 @@ function isRouteActive(path) {
 }
 
 async function signOut() {
+  planStore.resetState()
   await authStore.signOut()
   ;[
     'budgetish-debt-plan',
@@ -146,6 +145,7 @@ async function signOut() {
     'budgetish-transactions',
     'budgetish-reflections',
     'budgetish-spain-plan',
+    'budgetish-goal-plan',
     'budgetish-gemini-insights'
   ].forEach(key => localStorage.removeItem(key))
   window.location.href = '/login'

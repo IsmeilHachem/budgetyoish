@@ -1,5 +1,35 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
 import { simulateDebtPlan, savingsAt, addMonths, STRATEGIES } from '../src/utils/debtPayoff'
+import { useDebtPlanStore } from '../src/stores/debtPlan'
+import { useAuthStore } from '../src/stores/auth'
+import { supabase } from '../src/utils/supabase'
+
+vi.mock('@/utils/supabase', () => {
+  const upsertFn = vi.fn().mockResolvedValue({ error: null })
+  const maybeSingleFn = vi.fn().mockResolvedValue({ data: null, error: null })
+  const eqChain = { eq: vi.fn(), maybeSingle: maybeSingleFn }
+  eqChain.eq.mockReturnValue(eqChain)
+  const selectFn = vi.fn(() => eqChain)
+  const fromFn = vi.fn(() => ({
+    select: selectFn,
+    upsert: upsertFn
+  }))
+
+  return {
+    supabase: {
+      from: fromFn,
+      auth: {
+        getSession: vi.fn().mockResolvedValue({ data: { session: null } }),
+        onAuthStateChange: vi.fn()
+      }
+    }
+  }
+})
+
+vi.mock('@/stores/auth', () => ({
+  useAuthStore: vi.fn()
+}))
 
 const samplePlan = () => ({
   startMonth: '2026-10',
@@ -86,5 +116,83 @@ describe('simulateDebtPlan', () => {
     const a = simulateDebtPlan(samplePlan())
     const s = simulateDebtPlan({ ...samplePlan(), strategy: STRATEGIES.snowball })
     expect(a.totalInterest).toBeLessThanOrEqual(s.totalInterest)
+  })
+})
+
+describe('useDebtPlanStore safety', () => {
+  let mockAuth
+
+  beforeEach(() => {
+    vi.clearAllTimers()
+    vi.useFakeTimers()
+    setActivePinia(createPinia())
+    localStorage.clear()
+    vi.clearAllMocks()
+
+    mockAuth = {
+      isLoggedIn: true,
+      userId: 'user-123',
+      loading: false,
+      init: vi.fn().mockResolvedValue()
+    }
+    useAuthStore.mockReturnValue(mockAuth)
+  })
+
+  it('a failed load sets loadError, does not initialize or fall back to localStorage, and never saves', async () => {
+    localStorage.setItem('budgetish-debt-plan', JSON.stringify({ goalLabel: 'Stale Goal' }))
+    const chain = supabase.from('user_data').select('data')
+    chain.maybeSingle.mockResolvedValueOnce({ data: null, error: { message: 'Network failure' } })
+
+    const store = useDebtPlanStore()
+    await store.initialize()
+
+    expect(chain.eq).toHaveBeenCalledWith('user_id', 'user-123')
+    expect(chain.eq).toHaveBeenCalledWith('data_type', 'debt_plan')
+    expect(store.loadError).toBe(true)
+    expect(store.initialized).toBe(false)
+    expect(store.goalLabel).toBe('')
+
+    const saved = store.setGoal('My Destination', '2028-06')
+    expect(saved).toBe(false)
+    vi.advanceTimersByTime(500)
+
+    const upsertFn = supabase.from('user_data').upsert
+    expect(upsertFn).not.toHaveBeenCalled()
+  })
+
+  it('a new user (no error and no row) initializes cleanly and can save a destination', async () => {
+    const chain = supabase.from('user_data').select('data')
+    chain.maybeSingle.mockResolvedValueOnce({ data: null, error: null })
+
+    const store = useDebtPlanStore()
+    await store.initialize()
+
+    expect(store.loadError).toBe(false)
+    expect(store.initialized).toBe(true)
+    expect(store.loadedUserId).toBe('user-123')
+
+    const saved = store.setGoal('Portugal', '2028-10')
+    expect(saved).toBe(true)
+    expect(store.goalLabel).toBe('Portugal')
+    expect(store.goalMonth).toBe('2028-10')
+
+    const local = JSON.parse(localStorage.getItem('budgetish-debt-plan'))
+    expect(local.goalLabel).toBe('Portugal')
+    expect(local.goalMonth).toBe('2028-10')
+
+    vi.advanceTimersByTime(500)
+    const upsertFn = supabase.from('user_data').upsert
+    expect(upsertFn).toHaveBeenCalledTimes(1)
+    expect(upsertFn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        user_id: 'user-123',
+        data_type: 'debt_plan',
+        data: expect.objectContaining({
+          goalLabel: 'Portugal',
+          goalMonth: '2028-10'
+        })
+      }),
+      { onConflict: 'user_id,data_type' }
+    )
   })
 })

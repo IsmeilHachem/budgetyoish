@@ -13,7 +13,10 @@ export const useDebtPlanStore = defineStore('debtPlan', {
     shortfallDebtId: '',// card that absorbs months where money runs short
     goalMonth: '',      // 'YYYY-MM' target date (e.g. the move date)
     goalLabel: '',      // e.g. 'Debt Free 2028'
-    initialized: false
+    initialized: false,
+    loading: false,
+    loadError: false,
+    loadedUserId: null
   }),
 
   getters: {
@@ -40,18 +43,49 @@ export const useDebtPlanStore = defineStore('debtPlan', {
   },
 
   actions: {
+    canSave() {
+      const authStore = useAuthStore()
+      if (authStore.isLoggedIn) {
+        return this.initialized && !this.loadError && this.loadedUserId === authStore.userId
+      }
+      return this.initialized && !this.loadError && this.loadedUserId === null
+    },
+
     async loadFromSupabase() {
       const authStore = useAuthStore()
       if (authStore.loading) await authStore.init()
       if (!authStore.isLoggedIn) return
 
+      if (this.loadedUserId !== authStore.userId) {
+        if (this._saveTimer) {
+          clearTimeout(this._saveTimer)
+          this._saveTimer = null
+        }
+        this.initialized = false
+        this.loadedUserId = null
+      }
+
+      this.loading = true
+      this.loadError = false
+
       const { data, error } = await supabase
         .from('user_data')
         .select('data')
+        .eq('user_id', authStore.userId)
         .eq('data_type', 'debt_plan')
         .maybeSingle()
 
-      if (error || !data) return
+      this.loading = false
+
+      if (error) {
+        console.error('Error loading debt plan from Supabase:', error)
+        this.loadError = true
+        this.initialized = false
+        this.loadedUserId = null
+        return
+      }
+
+      if (!data) return
 
       const parsed = data.data || {}
       this.debts = parsed.debts || []
@@ -61,7 +95,9 @@ export const useDebtPlanStore = defineStore('debtPlan', {
       this.shortfallDebtId = parsed.shortfallDebtId || ''
       this.goalMonth = parsed.goalMonth || ''
       this.goalLabel = parsed.goalLabel || ''
+      this.loadError = false
       this.initialized = true
+      this.loadedUserId = authStore.userId
       this.saveToLocalStorage()
     },
 
@@ -69,12 +105,14 @@ export const useDebtPlanStore = defineStore('debtPlan', {
       const authStore = useAuthStore()
       if (!authStore.isLoggedIn) return
       // Never overwrite Supabase before debt plan has been loaded — would wipe real data with []
-      if (!this.initialized) return
+      if (!this.canSave()) return
 
+      const targetUserId = authStore.userId
       if (this._saveTimer) clearTimeout(this._saveTimer)
       this._saveTimer = setTimeout(() => {
+        if (!authStore.isLoggedIn || authStore.userId !== targetUserId || !this.canSave()) return
         supabase.from('user_data').upsert({
-          user_id: authStore.userId,
+          user_id: targetUserId,
           data_type: 'debt_plan',
           data: {
             debts: this.debts,
@@ -93,15 +131,27 @@ export const useDebtPlanStore = defineStore('debtPlan', {
     },
 
     async initialize() {
-      if (this.initialized) {
-        const authStore = useAuthStore()
-        if (authStore.isLoggedIn) {
-          await this.loadFromSupabase()
-        }
-        return
-      }
+      const authStore = useAuthStore()
+      if (authStore.loading) await authStore.init()
 
-      await this.loadFromSupabase()
+      if (authStore.isLoggedIn) {
+        if (this.initialized && !this.loadError && this.loadedUserId === authStore.userId) {
+          return
+        }
+        await this.loadFromSupabase()
+        if (this.loadError) return
+      } else {
+        if (this.loadedUserId !== null) {
+          if (this._saveTimer) {
+            clearTimeout(this._saveTimer)
+            this._saveTimer = null
+          }
+          this.initialized = false
+          this.loadedUserId = null
+          this.loadError = false
+        }
+        if (this.initialized) return
+      }
 
       if (!this.initialized) {
         try {
@@ -134,12 +184,15 @@ export const useDebtPlanStore = defineStore('debtPlan', {
           this.goalMonth = ''
           this.goalLabel = ''
         }
+        this.loadError = false
         this.initialized = true
+        this.loadedUserId = authStore.isLoggedIn ? authStore.userId : null
         this.saveToLocalStorage()
       }
     },
 
     saveToLocalStorage() {
+      if (!this.canSave()) return
       try {
         localStorage.setItem('budgetish-debt-plan', JSON.stringify({
           debts: this.debts,
@@ -295,10 +348,12 @@ export const useDebtPlanStore = defineStore('debtPlan', {
     },
 
     setGoal(label, month) {
+      if (!this.canSave()) return false
       if (label !== undefined) this.goalLabel = label
       if (month !== undefined) this.goalMonth = month
       this.saveToLocalStorage()
       this.saveToSupabase()
+      return true
     }
   }
 })

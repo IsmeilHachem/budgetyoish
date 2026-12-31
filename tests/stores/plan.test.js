@@ -7,8 +7,9 @@ import { supabase } from '@/utils/supabase'
 vi.mock('@/utils/supabase', () => {
   const upsertFn = vi.fn().mockResolvedValue({ error: null })
   const maybeSingleFn = vi.fn().mockResolvedValue({ data: null, error: null })
-  const eqFn = vi.fn(() => ({ maybeSingle: maybeSingleFn }))
-  const selectFn = vi.fn(() => ({ eq: eqFn }))
+  const eqChain = { eq: vi.fn(), maybeSingle: maybeSingleFn }
+  eqChain.eq.mockReturnValue(eqChain)
+  const selectFn = vi.fn(() => eqChain)
   const fromFn = vi.fn(() => ({
     select: selectFn,
     upsert: upsertFn
@@ -29,10 +30,12 @@ vi.mock('@/stores/auth', () => ({
   useAuthStore: vi.fn()
 }))
 
-describe('Plan Store', () => {
+describe('Plan Store (goal_plan)', () => {
   let mockAuth
 
   beforeEach(() => {
+    vi.clearAllTimers()
+    vi.useFakeTimers()
     setActivePinia(createPinia())
     localStorage.clear()
     vi.clearAllMocks()
@@ -46,75 +49,114 @@ describe('Plan Store', () => {
     useAuthStore.mockReturnValue(mockAuth)
   })
 
-  it('toggle flips a task and writes to localStorage', () => {
+  it('loads from goal_plan per user and never touches spain_plan', async () => {
+    localStorage.setItem('budgetish-spain-plan', JSON.stringify({ done: { old: true } }))
+    const chain = supabase.from('user_data').select('data')
+    chain.maybeSingle.mockResolvedValueOnce({ data: null, error: null })
+
     const store = usePlanStore()
-    expect(store.done['lic-study']).toBeFalsy()
+    await store.initialize()
 
-    store.toggle('lic-study')
-    expect(store.done['lic-study']).toBe(true)
-
-    const stored1 = JSON.parse(localStorage.getItem('budgetish-spain-plan'))
-    expect(stored1.done['lic-study']).toBe(true)
-
-    store.toggle('lic-study')
-    expect(store.done['lic-study']).toBe(false)
-
-    const stored2 = JSON.parse(localStorage.getItem('budgetish-spain-plan'))
-    expect(stored2.done['lic-study']).toBe(false)
+    expect(chain.eq).toHaveBeenCalledWith('user_id', 'test-user-id')
+    expect(chain.eq).toHaveBeenCalledWith('data_type', 'goal_plan')
+    expect(store.initialized).toBe(true)
+    expect(store.loadError).toBe(false)
+    expect(store.goals).toEqual([])
+    expect(JSON.parse(localStorage.getItem('budgetish-spain-plan'))).toEqual({ done: { old: true } })
   })
 
-  it('addTask ignores empty or whitespace text, and two quick adds get different ids', () => {
+  it('blocks saving and editing when loadFromSupabase fails', async () => {
+    const chain = supabase.from('user_data').select('data')
+    chain.maybeSingle.mockResolvedValueOnce({ data: null, error: { message: 'Failed' } })
+
     const store = usePlanStore()
-    expect(store.addTask('2026-Q4', '')).toBe(false)
-    expect(store.addTask('2026-Q4', '   ')).toBe(false)
-    expect(store.custom['2026-Q4'] || []).toHaveLength(0)
+    await store.initialize()
 
-    const res1 = store.addTask('2026-Q4', 'First task')
-    const res2 = store.addTask('2026-Q4', 'Second task')
-    expect(res1).toBe(true)
-    expect(res2).toBe(true)
+    expect(store.loadError).toBe(true)
+    expect(store.initialized).toBe(false)
+    expect(store.addGoal('Should not add')).toBeNull()
+    expect(localStorage.getItem('budgetish-goal-plan')).toBeNull()
 
-    const tasks = store.custom['2026-Q4']
-    expect(tasks).toHaveLength(2)
-    expect(tasks[0].id).not.toBe(tasks[1].id)
-    expect(tasks[0].text).toBe('First task')
-    expect(tasks[1].text).toBe('Second task')
+    vi.advanceTimersByTime(500)
+    expect(supabase.from('user_data').upsert).not.toHaveBeenCalled()
   })
 
-  it('removeTask removes the task and clears its done flag', () => {
+  it('addGoal, updateGoal, removeGoal manage backlog goals and persist to goal_plan', async () => {
+    const chain = supabase.from('user_data').select('data')
+    chain.maybeSingle.mockResolvedValueOnce({ data: null, error: null })
+
     const store = usePlanStore()
-    store.addTask('2026-Q4', 'Task to remove')
-    const addedTask = store.custom['2026-Q4'][0]
+    await store.initialize()
 
-    store.toggle(addedTask.id)
-    expect(store.done[addedTask.id]).toBe(true)
+    expect(store.addGoal('')).toBeNull()
+    expect(store.addGoal('   ')).toBeNull()
 
-    store.removeTask('2026-Q4', addedTask.id)
-    expect(store.custom['2026-Q4'].find(t => t.id === addedTask.id)).toBeUndefined()
-    expect(store.done[addedTask.id]).toBeUndefined()
+    const g1 = store.addGoal('First goal')
+    const g2 = store.addGoal('Second goal')
+    expect(g1.id).not.toBe(g2.id)
+    expect(store.backlogGoals).toHaveLength(2)
+
+    expect(store.updateGoal(g1.id, '  Updated first goal  ')).toBe(true)
+    expect(store.updateGoal(g1.id, '   ')).toBe(false)
+    expect(store.backlogGoals.find(g => g.id === g1.id).text).toBe('Updated first goal')
+
+    expect(store.removeGoal(g2.id)).toBe(true)
+    expect(store.backlogGoals).toHaveLength(1)
+
+    const stored = JSON.parse(localStorage.getItem('budgetish-goal-plan'))
+    expect(stored.goals).toHaveLength(1)
+    expect(stored.goals[0].text).toBe('Updated first goal')
+
+    vi.advanceTimersByTime(500)
+    expect(supabase.from('user_data').upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        user_id: 'test-user-id',
+        data_type: 'goal_plan',
+        data: { goals: store.goals }
+      }),
+      { onConflict: 'user_id,data_type' }
+    )
   })
 
-  it('saveToSupabase does not call Supabase while initialized is false', () => {
-    const store = usePlanStore()
-    store.initialized = false
+  it('activateGoal, toggleGoalDone, and returnToBacklog transition goal status without auto-filling', async () => {
+    const chain = supabase.from('user_data').select('data')
+    chain.maybeSingle.mockResolvedValueOnce({ data: null, error: null })
 
-    store.saveToSupabase()
-    expect(supabase.from).not.toHaveBeenCalled()
+    const store = usePlanStore()
+    await store.initialize()
+
+    const g1 = store.addGoal('Goal 1')
+    const g2 = store.addGoal('Goal 2')
+
+    expect(store.activateGoal(g1.id, '2026-Q4')).toBe(true)
+    expect(store.activeGoalsForQuarter('2026-Q4')).toHaveLength(1)
+    expect(store.backlogGoals).toHaveLength(1)
+
+    expect(store.toggleGoalDone(g1.id, '2026-Q4')).toBe(true)
+    expect(store.doneGoalsForQuarter('2026-Q4')).toHaveLength(1)
+    expect(store.activeGoalsForQuarter('2026-Q4')).toHaveLength(0)
+    // g2 stays in backlog (no auto-replacement)
+    expect(store.backlogGoals.map(g => g.id)).toEqual([g2.id])
+
+    expect(store.returnToBacklog(g1.id)).toBe(true)
+    expect(store.goalsForQuarter('2026-Q4')).toHaveLength(0)
+    expect(store.backlogGoals).toHaveLength(2)
   })
 
-  it('reset clears everything', () => {
+  it('resetState clears in-memory state and cancels pending saves on account switch', async () => {
+    const chain = supabase.from('user_data').select('data')
+    chain.maybeSingle.mockResolvedValueOnce({ data: null, error: null })
+
     const store = usePlanStore()
-    store.toggle('lic-study')
-    store.addTask('2026-Q4', 'Custom task')
-    expect(Object.keys(store.done).length).toBeGreaterThan(0)
-    expect(store.custom['2026-Q4'].length).toBeGreaterThan(0)
+    await store.initialize()
+    store.addGoal('User 1 goal')
 
-    store.reset()
-    expect(store.done).toEqual({})
-    expect(store.custom).toEqual({})
+    store.resetState()
+    expect(store.goals).toEqual([])
+    expect(store.initialized).toBe(false)
+    expect(store.loadedUserId).toBeNull()
 
-    const stored = JSON.parse(localStorage.getItem('budgetish-spain-plan'))
-    expect(stored.done).toEqual({})
-    expect(stored.custom).toEqual({})
+    vi.advanceTimersByTime(500)
+    expect(supabase.from('user_data').upsert).not.toHaveBeenCalled()
   })
 })
