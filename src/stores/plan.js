@@ -119,8 +119,53 @@ export const usePlanStore = defineStore('plan', {
       return true
     },
 
+    updateTask(quarterId, taskId, text) {
+      const t = (text || '').trim()
+      if (!t) return false
+      if ((this.custom[quarterId] || []).some(item => item.id === taskId)) {
+        this.custom = {
+          ...this.custom,
+          [quarterId]: this.custom[quarterId].map(item =>
+            item.id === taskId ? { ...item, text: t } : item
+          )
+        }
+        this.persist()
+        return true
+      }
+      if (Array.isArray(this.storedQuarters)) {
+        let updated = false
+        this.storedQuarters = this.storedQuarters.map(q => {
+          if (q.id !== quarterId) return q
+          return {
+            ...q,
+            tasks: (q.tasks || []).map(item => {
+              if (item.id === taskId) {
+                updated = true
+                return { ...item, text: t }
+              }
+              return item
+            })
+          }
+        })
+        if (updated) {
+          this.persist()
+          return true
+        }
+      }
+      return false
+    },
+
     removeTask(quarterId, taskId) {
-      this.custom = { ...this.custom, [quarterId]: (this.custom[quarterId] || []).filter(t => t.id !== taskId) }
+      if (this.custom[quarterId]) {
+        this.custom = { ...this.custom, [quarterId]: this.custom[quarterId].filter(t => t.id !== taskId) }
+      }
+      if (Array.isArray(this.storedQuarters)) {
+        this.storedQuarters = this.storedQuarters.map(q =>
+          q.id === quarterId
+            ? { ...q, tasks: (q.tasks || []).filter(t => t.id !== taskId) }
+            : q
+        )
+      }
       const { [taskId]: _removed, ...rest } = this.done
       this.done = rest
       this.persist()

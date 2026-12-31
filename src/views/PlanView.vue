@@ -114,7 +114,19 @@
                     class="mt-1 w-4 h-4 rounded text-indigo-600 bg-slate-900 border-slate-600 focus:ring-indigo-500 focus:ring-offset-slate-800 disabled:opacity-60 cursor-pointer disabled:cursor-not-allowed shrink-0"
                   />
                   <div class="min-w-0 flex-1">
+                    <input
+                      v-if="editingId === t.id"
+                      type="text"
+                      v-model="editingText"
+                      :ref="setEditInputRef"
+                      @keydown.enter.prevent="saveEdit(q.id, t.id)"
+                      @keydown.esc.prevent="cancelEdit"
+                      @blur="onEditBlur(q.id, t.id)"
+                      aria-label="Edit task"
+                      class="w-full bg-slate-900 border border-indigo-500 rounded-lg px-2.5 py-1 text-sm text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                    />
                     <label
+                      v-else
                       :for="'task-' + t.id"
                       class="text-sm block cursor-pointer select-none transition-colors"
                       :class="t.done ? 'line-through text-slate-500' : 'text-slate-200'"
@@ -145,17 +157,27 @@
                   </div>
                 </div>
 
-                <!-- Custom Task Remove Button -->
-                <button
-                  v-if="t.custom"
-                  type="button"
-                  @click="plan.removeTask(q.id, t.id)"
-                  class="text-slate-400 hover:text-red-400 p-1 text-sm rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400 shrink-0 transition-colors"
-                  aria-label="Remove task"
-                  title="Remove task"
-                >
-                  ✕
-                </button>
+                <!-- Task Edit & Remove Buttons -->
+                <div class="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    @click="startEdit(t)"
+                    class="text-slate-400 hover:text-indigo-400 p-1 text-sm rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 transition-colors"
+                    aria-label="Edit task"
+                    title="Edit task"
+                  >
+                    ✎
+                  </button>
+                  <button
+                    type="button"
+                    @click="confirmRemove(q.id, t.id)"
+                    class="text-slate-400 hover:text-red-400 p-1 text-sm rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400 transition-colors"
+                    aria-label="Remove task"
+                    title="Remove task"
+                  >
+                    ✕
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -195,7 +217,7 @@
 </template>
 
 <script setup>
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, nextTick } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { usePlanStore } from '@/stores/plan'
 import { useDebtPlanStore } from '@/stores/debtPlan'
@@ -280,6 +302,61 @@ const drafts = ref({})
 function add(qid) {
   if (plan.addTask(qid, drafts.value[qid])) {
     drafts.value = { ...drafts.value, [qid]: '' }
+  }
+}
+
+const editingId = ref(null)
+const editingText = ref('')
+let editInputEl = null
+let cancelingEdit = false
+
+function setEditInputRef(el) {
+  editInputEl = el
+}
+
+function startEdit(task) {
+  cancelingEdit = false
+  editingId.value = task.id
+  editingText.value = task.text
+  nextTick(() => {
+    if (editInputEl) {
+      editInputEl.focus()
+      editInputEl.select()
+    }
+  })
+}
+
+function saveEdit(qid, tid) {
+  if (editingId.value !== tid) return
+  const trimmed = (editingText.value || '').trim()
+  if (trimmed) {
+    plan.updateTask(qid, tid, trimmed)
+  }
+  editingId.value = null
+  editingText.value = ''
+}
+
+function cancelEdit() {
+  cancelingEdit = true
+  editingId.value = null
+  editingText.value = ''
+}
+
+function onEditBlur(qid, tid) {
+  if (cancelingEdit) {
+    cancelingEdit = false
+    return
+  }
+  saveEdit(qid, tid)
+}
+
+function confirmRemove(qid, tid) {
+  if (window.confirm('Remove this task? Original tasks cannot be restored.')) {
+    if (editingId.value === tid) {
+      editingId.value = null
+      editingText.value = ''
+    }
+    plan.removeTask(qid, tid)
   }
 }
 
