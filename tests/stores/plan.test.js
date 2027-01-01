@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { usePlanStore } from '@/stores/plan'
+import { usePlanStore, compareQuarterIds } from '@/stores/plan'
 import { useAuthStore } from '@/stores/auth'
 import { supabase } from '@/utils/supabase'
 
@@ -158,5 +158,64 @@ describe('Plan Store (goal_plan)', () => {
 
     vi.advanceTimersByTime(500)
     expect(supabase.from('user_data').upsert).not.toHaveBeenCalled()
+  })
+
+  it('detects past quarters across a year change and handles carryOverGoal and returnToBacklog using a fixed fake date', async () => {
+    // Fixed date: Feb 15, 2027 -> current quarter is 2027-Q1
+    vi.setSystemTime(new Date(2027, 1, 15, 12, 0, 0))
+    const now = new Date()
+    const currentQuarterId = `${now.getFullYear()}-Q${Math.floor(now.getMonth() / 3) + 1}`
+    expect(currentQuarterId).toBe('2027-Q1')
+    expect(compareQuarterIds('2026-Q4', '2027-Q1')).toBeLessThan(0)
+    expect(compareQuarterIds('2026-Q3', '2026-Q4')).toBeLessThan(0)
+
+    const chain = supabase.from('user_data').select('data')
+    chain.maybeSingle.mockResolvedValueOnce({ data: null, error: null })
+
+    const store = usePlanStore()
+    await store.initialize()
+
+    // Create goals in 2026-Q3, 2026-Q4, and 2027-Q1
+    const q4Done = store.addGoal('Finished Q4 goal')
+    store.activateGoal(q4Done.id, '2026-Q4')
+    store.toggleGoalDone(q4Done.id, '2026-Q4')
+
+    const q4Unfinished1 = store.addGoal('Carry me to Q1 2027')
+    store.activateGoal(q4Unfinished1.id, '2026-Q4')
+
+    const q4Unfinished2 = store.addGoal('Return me to backlog')
+    store.activateGoal(q4Unfinished2.id, '2026-Q4')
+
+    const q3Unfinished = store.addGoal('Old Q3 goal')
+    store.activateGoal(q3Unfinished.id, '2026-Q3')
+
+    const q1Active = store.addGoal('Current Q1 goal')
+    store.activateGoal(q1Active.id, '2027-Q1')
+
+    // Review quarters: grouped oldest first (2026-Q3 then 2026-Q4), excludes 2027-Q1
+    const reviews = store.reviewQuarters(currentQuarterId)
+    expect(reviews.map(r => r.id)).toEqual(['2026-Q3', '2026-Q4'])
+    expect(reviews[1].doneGoals.map(g => g.id)).toEqual([q4Done.id])
+    expect(reviews[1].activeGoals.map(g => g.id)).toEqual([q4Unfinished1.id, q4Unfinished2.id])
+
+    // Past quarters: includes 2026-Q4 with its completed goal
+    const past = store.pastQuarters(currentQuarterId)
+    expect(past.map(p => p.id)).toEqual(['2026-Q4'])
+    expect(past[0].doneGoals.map(g => g.id)).toEqual([q4Done.id])
+
+    // Carry over q4Unfinished1 to 2027-Q1
+    expect(store.carryOverGoal(q4Unfinished1.id, currentQuarterId)).toBe(true)
+    expect(store.activeGoalsForQuarter('2027-Q1').map(g => g.id)).toContain(q4Unfinished1.id)
+
+    // Return q4Unfinished2 and q3Unfinished to backlog
+    expect(store.returnToBacklog(q4Unfinished2.id)).toBe(true)
+    expect(store.returnToBacklog(q3Unfinished.id)).toBe(true)
+    expect(store.backlogGoals.map(g => g.id)).toEqual([q4Unfinished2.id, q3Unfinished.id])
+
+    // Once all past unfinished goals are resolved, reviewQuarters is empty
+    expect(store.reviewQuarters(currentQuarterId)).toEqual([])
+    // And 2026-Q4 completed history remains intact in pastQuarters
+    expect(store.pastQuarters(currentQuarterId)).toHaveLength(1)
+    expect(store.pastQuarters(currentQuarterId)[0].doneGoals[0].id).toBe(q4Done.id)
   })
 })

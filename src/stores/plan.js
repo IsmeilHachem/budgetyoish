@@ -6,6 +6,29 @@ import { generateTimestamp } from '@/utils/dateUtils'
 const LS_KEY = 'budgetish-goal-plan'
 const DATA_TYPE = 'goal_plan'
 
+export function parseQuarterId(quarterId) {
+  if (typeof quarterId !== 'string') return null
+  const match = quarterId.match(/^(\d{4})-Q([1-4])$/)
+  if (!match) return null
+  return { year: Number(match[1]), quarter: Number(match[2]) }
+}
+
+export function compareQuarterIds(a, b) {
+  const pa = parseQuarterId(a)
+  const pb = parseQuarterId(b)
+  if (!pa && !pb) return String(a || '').localeCompare(String(b || ''))
+  if (!pa) return -1
+  if (!pb) return 1
+  if (pa.year !== pb.year) return pa.year - pb.year
+  return pa.quarter - pb.quarter
+}
+
+export function formatQuarterLabel(quarterId) {
+  const p = parseQuarterId(quarterId)
+  if (!p) return quarterId || ''
+  return `Q${p.quarter} ${p.year}`
+}
+
 export const usePlanStore = defineStore('plan', {
   state: () => ({
     goals: [],          // [{ id, text, status: 'backlog' | 'active' | 'done', quarterId, createdAt, completedAt }]
@@ -22,7 +45,34 @@ export const usePlanStore = defineStore('plan', {
     activeGoalsForQuarter: (state) => (quarterId) =>
       state.goals.filter(g => g.quarterId === quarterId && g.status === 'active'),
     doneGoalsForQuarter: (state) => (quarterId) =>
-      state.goals.filter(g => g.quarterId === quarterId && g.status === 'done')
+      state.goals.filter(g => g.quarterId === quarterId && g.status === 'done'),
+    reviewQuarters: (state) => (currentQuarterId) => {
+      const quarterIds = [...new Set(
+        state.goals
+          .filter(g => g.status === 'active' && g.quarterId && compareQuarterIds(g.quarterId, currentQuarterId) < 0)
+          .map(g => g.quarterId)
+      )].sort(compareQuarterIds)
+
+      return quarterIds.map(qid => ({
+        id: qid,
+        label: formatQuarterLabel(qid),
+        activeGoals: state.goals.filter(g => g.quarterId === qid && g.status === 'active'),
+        doneGoals: state.goals.filter(g => g.quarterId === qid && g.status === 'done')
+      }))
+    },
+    pastQuarters: (state) => (currentQuarterId) => {
+      const quarterIds = [...new Set(
+        state.goals
+          .filter(g => g.status === 'done' && g.quarterId && compareQuarterIds(g.quarterId, currentQuarterId) < 0)
+          .map(g => g.quarterId)
+      )].sort((a, b) => compareQuarterIds(b, a))
+
+      return quarterIds.map(qid => ({
+        id: qid,
+        label: formatQuarterLabel(qid),
+        doneGoals: state.goals.filter(g => g.quarterId === qid && g.status === 'done')
+      }))
+    }
   },
 
   actions: {
@@ -224,6 +274,19 @@ export const usePlanStore = defineStore('plan', {
       this.goals = this.goals.map(g =>
         g.id === id
           ? { ...g, status: 'backlog', quarterId: null, completedAt: null }
+          : g
+      )
+      this.persist()
+      return true
+    },
+
+    carryOverGoal(id, toQuarterId) {
+      if (!this.canSave() || !toQuarterId) return false
+      const exists = this.goals.some(g => g.id === id)
+      if (!exists) return false
+      this.goals = this.goals.map(g =>
+        g.id === id
+          ? { ...g, status: 'active', quarterId: toQuarterId, completedAt: null }
           : g
       )
       this.persist()

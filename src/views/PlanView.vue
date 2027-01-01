@@ -106,6 +106,100 @@
 
       <!-- Loaded Content -->
       <template v-else>
+        <!-- Quarter Review Card (automatic when past quarters have unfinished active goals) -->
+        <div
+          v-if="reviewQuarters.length > 0"
+          class="bg-slate-800 rounded-2xl shadow-xl p-6 border border-amber-500/70 space-y-6"
+        >
+          <div class="flex items-start justify-between gap-4">
+            <div>
+              <div class="flex items-center gap-2 flex-wrap">
+                <h2 class="text-lg sm:text-xl font-bold text-white">Quarter Review</h2>
+                <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold text-amber-300 border border-amber-500/50 bg-amber-500/10">
+                  Action Needed
+                </span>
+              </div>
+              <p class="text-xs sm:text-sm text-slate-300 mt-1">
+                Review your past quarter progress and choose what to do with unfinished goals.
+              </p>
+            </div>
+          </div>
+
+          <div class="space-y-6">
+            <div
+              v-for="rq in reviewQuarters"
+              :key="rq.id"
+              class="bg-slate-900/60 rounded-xl p-4 sm:p-5 border border-slate-700/80 space-y-4"
+            >
+              <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 border-b border-slate-700/60 pb-3">
+                <h3 class="text-base sm:text-lg font-bold text-white">{{ rq.label }}</h3>
+                <span class="text-xs sm:text-sm font-medium text-slate-400">
+                  {{ rq.doneGoals.length }} completed · {{ rq.activeGoals.length }} unfinished
+                </span>
+              </div>
+
+              <!-- Completed in that quarter -->
+              <div class="space-y-2">
+                <div class="text-xs font-semibold text-emerald-400 uppercase tracking-wide">
+                  Completed in {{ rq.label }} ({{ rq.doneGoals.length }})
+                </div>
+                <div v-if="rq.doneGoals.length === 0" class="text-xs text-slate-500 italic">
+                  No goals completed in {{ rq.label }}.
+                </div>
+                <ul v-else class="space-y-1.5">
+                  <li
+                    v-for="dg in rq.doneGoals"
+                    :key="dg.id"
+                    class="flex items-start gap-2.5 text-sm text-slate-400"
+                  >
+                    <span class="text-emerald-400 shrink-0 mt-0.5">✓</span>
+                    <span class="line-through break-words">{{ dg.text }}</span>
+                  </li>
+                </ul>
+              </div>
+
+              <!-- Unfinished in that quarter -->
+              <div class="space-y-2 pt-2">
+                <div class="text-xs font-semibold text-amber-300 uppercase tracking-wide">
+                  Unfinished Goals ({{ rq.activeGoals.length }})
+                </div>
+                <div class="space-y-2">
+                  <div
+                    v-for="ug in rq.activeGoals"
+                    :key="ug.id"
+                    class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-xl bg-slate-800/90 border border-slate-700/70"
+                  >
+                    <span class="text-sm text-slate-200 break-words">{{ ug.text }}</span>
+                    <div class="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        @click="plan.carryOverGoal(ug.id, currentQuarterId)"
+                        class="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+                      >
+                        Carry over to {{ currentQuarterLabel }}
+                      </button>
+                      <button
+                        type="button"
+                        @click="plan.returnToBacklog(ug.id)"
+                        class="px-2.5 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                      >
+                        Return to list
+                      </button>
+                      <button
+                        type="button"
+                        @click="confirmRemove(ug.id)"
+                        class="px-2.5 py-1.5 rounded-lg bg-red-950/60 hover:bg-red-900/70 text-red-300 border border-red-800/60 text-xs font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <!-- Friendly Empty State Banner for New Users -->
         <div
           v-if="plan.goals.length === 0"
@@ -185,7 +279,7 @@
             v-if="quarterGoals.length === 0"
             class="py-6 text-center text-sm text-slate-400 bg-slate-900/50 rounded-xl border border-slate-700/60"
           >
-            No goals picked for {{ currentQuarterLabel }} yet. Pick goals from your Goal List below or add one directly.
+            No goals picked for {{ currentQuarterLabel }} yet. Pick goals from your Goal List below.
           </div>
 
           <!-- Quarter Goals Checklist -->
@@ -226,9 +320,10 @@
                 </div>
               </div>
 
-              <!-- Actions: Return to list, Edit, Remove -->
+              <!-- Actions: Return to list (only when active), Edit, Remove -->
               <div class="flex items-center gap-1 shrink-0">
                 <button
+                  v-if="g.status !== 'done'"
                   type="button"
                   @click="plan.returnToBacklog(g.id)"
                   class="text-slate-400 hover:text-amber-300 px-2 py-1 text-xs rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 transition-colors"
@@ -362,6 +457,58 @@
             </div>
           </div>
         </div>
+
+        <!-- Section 3: Past Quarters (Collapsible, Read-Only Completed Goals) -->
+        <div
+          v-if="pastQuarters.length > 0"
+          class="bg-slate-800 rounded-2xl shadow-xl border border-slate-700 overflow-hidden"
+        >
+          <button
+            type="button"
+            :aria-expanded="showPastQuarters"
+            @click="showPastQuarters = !showPastQuarters"
+            class="w-full p-6 flex items-center justify-between text-left hover:bg-slate-750 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+          >
+            <div>
+              <h2 class="text-lg sm:text-xl font-bold text-white">Past Quarters</h2>
+              <p class="text-xs sm:text-sm text-slate-400 mt-0.5">
+                Completed goals from previous quarters ({{ pastQuarters.length }} {{ pastQuarters.length === 1 ? 'quarter' : 'quarters' }})
+              </p>
+            </div>
+            <div class="flex items-center gap-2 text-slate-400 text-sm font-medium shrink-0">
+              <span>{{ showPastQuarters ? 'Hide' : 'Show' }}</span>
+              <span class="transition-transform duration-200 text-xs" :class="{ 'rotate-180': showPastQuarters }">▼</span>
+            </div>
+          </button>
+
+          <div
+            v-if="showPastQuarters"
+            class="px-6 pb-6 pt-2 border-t border-slate-700/60 space-y-4"
+          >
+            <div
+              v-for="pq in pastQuarters"
+              :key="pq.id"
+              class="bg-slate-900/50 rounded-xl p-4 border border-slate-700/60 space-y-2.5"
+            >
+              <div class="flex items-center justify-between gap-2">
+                <h3 class="text-sm sm:text-base font-bold text-white">{{ pq.label }}</h3>
+                <span class="text-xs font-semibold text-emerald-400">
+                  {{ pq.doneGoals.length }} completed
+                </span>
+              </div>
+              <ul class="space-y-1.5">
+                <li
+                  v-for="dg in pq.doneGoals"
+                  :key="dg.id"
+                  class="flex items-start gap-2.5 text-sm text-slate-300"
+                >
+                  <span class="text-emerald-400 shrink-0 mt-0.5">✓</span>
+                  <span class="break-words">{{ dg.text }}</span>
+                </li>
+              </ul>
+            </div>
+          </div>
+        </div>
       </template>
 
     </div>
@@ -399,6 +546,9 @@ const backlogGoals = computed(() => plan.backlogGoals)
 const quarterGoals = computed(() => plan.goalsForQuarter(currentQuarterId))
 const activeQuarterGoals = computed(() => plan.activeGoalsForQuarter(currentQuarterId))
 const doneQuarterGoals = computed(() => plan.doneGoalsForQuarter(currentQuarterId))
+const reviewQuarters = computed(() => plan.reviewQuarters(currentQuarterId))
+const pastQuarters = computed(() => plan.pastQuarters(currentQuarterId))
+const showPastQuarters = ref(false)
 
 const quarterPct = computed(() => {
   const total = quarterGoals.value.length
