@@ -2,7 +2,7 @@
   <div class="min-h-screen bg-slate-950">
     <div class="w-full px-4 md:px-6 lg:px-8 py-8 space-y-8">
 
-      <!-- Header Card: Destination & Target Date -->
+      <!-- Header Card: Big Move & Target Date -->
       <div class="bg-gradient-to-br from-indigo-950 via-slate-900 to-slate-900 rounded-2xl shadow-xl p-6 sm:p-8 border border-indigo-900">
         <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
           <div class="flex items-center space-x-4">
@@ -15,34 +15,34 @@
               </h1>
               <p class="text-slate-300 mt-1 text-sm sm:text-base">
                 <template v-if="debtPlanStore.goalLabel && debtPlanStore.goalMonth">
-                  Road to {{ debtPlanStore.goalLabel }} · Target {{ formatMonth(debtPlanStore.goalMonth) }}
+                  Big Move: {{ debtPlanStore.goalLabel }} · Target {{ formatMonth(debtPlanStore.goalMonth) }}
                 </template>
                 <template v-else-if="debtPlanStore.goalLabel">
-                  Road to {{ debtPlanStore.goalLabel }}
+                  Big Move: {{ debtPlanStore.goalLabel }}
                 </template>
                 <template v-else-if="debtPlanStore.goalMonth">
                   Target {{ formatMonth(debtPlanStore.goalMonth) }}
                 </template>
                 <template v-else>
-                  Set your destination and target date, then pick your quarterly goals
+                  Set your Big Move and target date, then pick your quarterly goals
                 </template>
               </p>
             </div>
           </div>
 
-          <!-- Destination & Target Date Inputs (shared with Debt page) -->
+          <!-- Big Move & Target Date Inputs (shared with Debt page) -->
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full lg:w-auto lg:min-w-[380px]">
             <div>
-              <label for="plan-destination" class="block text-[11px] font-semibold text-indigo-300 uppercase tracking-wide mb-1">
-                Destination
+              <label for="plan-big-move" class="block text-[11px] font-semibold text-indigo-300 uppercase tracking-wide mb-1">
+                Big Move
               </label>
               <input
-                id="plan-destination"
+                id="plan-big-move"
                 type="text"
                 :value="debtPlanStore.goalLabel"
                 :disabled="!canEditDestination"
                 @input="debtPlanStore.setGoal($event.target.value, debtPlanStore.goalMonth)"
-                placeholder="e.g. Move to Lisbon"
+                placeholder="e.g. Debt Free / Career Switch"
                 class="w-full bg-slate-900/90 border border-slate-700 focus:border-indigo-500 rounded-xl px-3 py-2 text-slate-200 text-sm focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed"
               />
             </div>
@@ -60,7 +60,7 @@
               />
             </div>
             <div v-if="debtPlanStore.loadError" class="sm:col-span-2 flex items-center justify-between gap-2 text-xs text-red-400">
-              <span>Could not load destination settings from Debt Plan. Editing destination is disabled to protect your saved data.</span>
+              <span>Could not load Big Move settings from Debt Plan. Editing is disabled to protect your saved data.</span>
               <button
                 type="button"
                 @click="debtPlanStore.initialize()"
@@ -106,6 +106,155 @@
 
       <!-- Loaded Content -->
       <template v-else>
+        <!-- Mini Adventures Card -->
+        <div class="bg-slate-800 rounded-2xl shadow-xl p-6 border border-slate-700 space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div>
+              <h2 class="text-lg sm:text-xl font-bold text-white">Mini Adventures</h2>
+              <p class="text-xs sm:text-sm text-slate-400 mt-0.5">
+                Optional personal milestones or adventures to group your Personal goals.
+              </p>
+            </div>
+            <div class="text-xs font-semibold text-slate-400">
+              {{ plan.adventures.length }} {{ plan.adventures.length === 1 ? 'adventure' : 'adventures' }}
+            </div>
+          </div>
+
+          <!-- Add Mini Adventure Form -->
+          <form @submit.prevent="addAdventure" class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+            <input
+              type="text"
+              v-model="newAdventureName"
+              placeholder="Mini adventure name..."
+              aria-label="Mini adventure name"
+              class="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+            />
+            <input
+              type="date"
+              v-model="newAdventureDate"
+              aria-label="Mini adventure target date (optional)"
+              class="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-slate-200 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+            />
+            <button
+              type="submit"
+              class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold rounded-xl shadow transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 shrink-0"
+            >
+              Add Adventure
+            </button>
+          </form>
+
+          <!-- Adventures List -->
+          <div v-if="plan.adventures.length > 0" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            <div
+              v-for="adv in plan.adventures"
+              :key="adv.id"
+              class="p-3 rounded-xl bg-slate-900/60 border border-slate-700/70 flex items-center justify-between gap-2"
+            >
+              <div v-if="editingAdventureId === adv.id" class="flex-1 space-y-2">
+                <input
+                  type="text"
+                  v-model="editingAdventureName"
+                  @keydown.enter.prevent="saveAdventureEdit(adv.id)"
+                  @keydown.esc.prevent="cancelAdventureEdit"
+                  aria-label="Edit mini adventure name"
+                  class="w-full bg-slate-900 border border-indigo-500 rounded-lg px-2.5 py-1 text-sm text-slate-200 focus:outline-none"
+                />
+                <div class="flex items-center gap-2">
+                  <input
+                    type="date"
+                    v-model="editingAdventureDate"
+                    @keydown.enter.prevent="saveAdventureEdit(adv.id)"
+                    @keydown.esc.prevent="cancelAdventureEdit"
+                    aria-label="Edit mini adventure date"
+                    class="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-200 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    @click="saveAdventureEdit(adv.id)"
+                    class="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold rounded-lg"
+                  >
+                    Save
+                  </button>
+                  <button
+                    type="button"
+                    @click="cancelAdventureEdit"
+                    class="px-2 py-1 bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs rounded-lg"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+              <template v-else>
+                <div class="min-w-0 flex-1">
+                  <div class="text-sm font-semibold text-slate-200 truncate">{{ adv.name }}</div>
+                  <div v-if="adv.targetDate" class="text-xs text-slate-400">
+                    {{ formatFullDate(adv.targetDate) }}
+                  </div>
+                </div>
+                <div class="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    @click="startAdventureEdit(adv)"
+                    class="text-slate-400 hover:text-indigo-400 p-1 text-sm rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 transition-colors"
+                    aria-label="Edit mini adventure"
+                    title="Edit mini adventure"
+                  >
+                    ✎
+                  </button>
+                  <button
+                    type="button"
+                    @click="confirmRemoveAdventure(adv.id)"
+                    class="text-slate-400 hover:text-red-400 p-1 text-sm rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400 transition-colors"
+                    aria-label="Remove mini adventure"
+                    title="Remove mini adventure"
+                  >
+                    ✕
+                  </button>
+                </div>
+              </template>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tag Filter Bar -->
+        <div class="flex items-center gap-2 flex-wrap">
+          <span class="text-xs font-semibold text-slate-400 uppercase tracking-wide mr-1">Filter:</span>
+          <button
+            type="button"
+            @click="selectedFilter = 'all'"
+            class="px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors"
+            :class="selectedFilter === 'all' ? 'bg-indigo-600 text-white border-indigo-500' : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'"
+          >
+            All
+          </button>
+          <button
+            type="button"
+            @click="selectedFilter = 'big_move'"
+            class="px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors"
+            :class="selectedFilter === 'big_move' ? 'bg-indigo-600 text-white border-indigo-500' : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'"
+          >
+            Big Move
+          </button>
+          <button
+            type="button"
+            @click="selectedFilter = 'personal'"
+            class="px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors"
+            :class="selectedFilter === 'personal' ? 'bg-indigo-600 text-white border-indigo-500' : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'"
+          >
+            Personal
+          </button>
+          <button
+            v-for="adv in plan.adventures"
+            :key="'filter-' + adv.id"
+            type="button"
+            @click="selectedFilter = `adv:${adv.id}`"
+            class="px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors"
+            :class="selectedFilter === `adv:${adv.id}` ? 'bg-purple-600 text-white border-purple-500' : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'"
+          >
+            ✨ {{ adv.name }}
+          </button>
+        </div>
+
         <!-- Quarter Review Card (automatic when past quarters have unfinished active goals) -->
         <div
           v-if="reviewQuarters.length > 0"
@@ -169,7 +318,23 @@
                     :key="ug.id"
                     class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-xl bg-slate-800/90 border border-slate-700/70"
                   >
-                    <span class="text-sm text-slate-200 break-words">{{ ug.text }}</span>
+                    <div class="space-y-1 min-w-0">
+                      <span class="text-sm text-slate-200 break-words block">{{ ug.text }}</span>
+                      <div class="flex items-center gap-1.5 flex-wrap">
+                        <span :class="priorityBadgeClass(ug.priority)">
+                          {{ formatPriority(ug.priority) }}
+                        </span>
+                        <span :class="tagBadgeClass(ug.tag)">
+                          {{ ug.tag === 'big_move' ? 'Big Move' : 'Personal' }}
+                        </span>
+                        <span
+                          v-if="ug.tag === 'personal' && adventureName(ug.adventureId)"
+                          class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-purple-950/70 text-purple-300 border border-purple-800/60"
+                        >
+                          ✨ {{ adventureName(ug.adventureId) }}
+                        </span>
+                      </div>
+                    </div>
                     <div class="flex flex-wrap items-center gap-2 shrink-0">
                       <button
                         type="button"
@@ -276,16 +441,21 @@
 
           <!-- Empty Quarter Message -->
           <div
-            v-if="quarterGoals.length === 0"
+            v-if="filteredQuarterGoals.length === 0"
             class="py-6 text-center text-sm text-slate-400 bg-slate-900/50 rounded-xl border border-slate-700/60"
           >
-            No goals picked for {{ currentQuarterLabel }} yet. Pick goals from your Goal List below.
+            <template v-if="quarterGoals.length === 0">
+              No goals picked for {{ currentQuarterLabel }} yet. Pick goals from your Goal List below.
+            </template>
+            <template v-else>
+              No goals in {{ currentQuarterLabel }} match the selected filter.
+            </template>
           </div>
 
           <!-- Quarter Goals Checklist -->
           <div v-else class="space-y-2">
             <div
-              v-for="g in quarterGoals"
+              v-for="g in filteredQuarterGoals"
               :key="g.id"
               class="flex items-start justify-between gap-3 p-2.5 rounded-xl bg-slate-900/50 hover:bg-slate-750 border border-slate-700/50 transition-colors"
             >
@@ -298,29 +468,91 @@
                   class="mt-1 w-4 h-4 rounded text-indigo-600 bg-slate-900 border-slate-600 focus:ring-indigo-500 focus:ring-offset-slate-800 cursor-pointer shrink-0"
                 />
                 <div class="min-w-0 flex-1">
-                  <input
-                    v-if="editingId === g.id"
-                    type="text"
-                    v-model="editingText"
-                    :ref="setEditInputRef"
-                    @keydown.enter.prevent="saveEdit(g.id)"
-                    @keydown.esc.prevent="cancelEdit"
-                    @blur="onEditBlur(g.id)"
-                    aria-label="Edit goal"
-                    class="w-full bg-slate-900 border border-indigo-500 rounded-lg px-2.5 py-1 text-sm text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                  />
-                  <label
-                    v-else
-                    :for="'goal-' + g.id"
-                    class="text-sm block cursor-pointer select-none transition-colors break-words"
-                    :class="g.status === 'done' ? 'line-through text-slate-500' : 'text-slate-200'"
-                  >
-                    {{ g.text }}
-                  </label>
+                  <!-- Inline Edit Form -->
+                  <div v-if="editingId === g.id" class="space-y-2">
+                    <input
+                      type="text"
+                      v-model="editingText"
+                      :ref="setEditInputRef"
+                      @keydown.enter.prevent="saveEdit(g.id)"
+                      @keydown.esc.prevent="cancelEdit"
+                      aria-label="Edit goal"
+                      class="w-full bg-slate-900 border border-indigo-500 rounded-lg px-2.5 py-1 text-sm text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                    />
+                    <div class="flex flex-wrap items-center gap-2">
+                      <select
+                        v-model="editingPriority"
+                        aria-label="Edit goal priority"
+                        class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-200 focus:outline-none"
+                      >
+                        <option value="high">High Priority</option>
+                        <option value="medium">Medium Priority</option>
+                        <option value="low">Low Priority</option>
+                      </select>
+                      <select
+                        v-model="editingTag"
+                        aria-label="Edit goal tag"
+                        class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-200 focus:outline-none"
+                      >
+                        <option value="personal">Personal</option>
+                        <option value="big_move">Big Move</option>
+                      </select>
+                      <select
+                        v-if="editingTag === 'personal' && plan.adventures.length > 0"
+                        v-model="editingGoalAdventureId"
+                        aria-label="Edit goal mini adventure"
+                        class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-200 focus:outline-none"
+                      >
+                        <option value="">No mini adventure</option>
+                        <option v-for="adv in plan.adventures" :key="adv.id" :value="adv.id">
+                          {{ adv.name }}
+                        </option>
+                      </select>
+                      <button
+                        type="button"
+                        @click="saveEdit(g.id)"
+                        class="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold rounded-lg"
+                      >
+                        Save
+                      </button>
+                      <button
+                        type="button"
+                        @click="cancelEdit"
+                        class="px-2.5 py-1 bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs rounded-lg"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+
+                  <!-- Display Mode -->
+                  <template v-else>
+                    <label
+                      :for="'goal-' + g.id"
+                      class="text-sm block cursor-pointer select-none transition-colors break-words"
+                      :class="g.status === 'done' ? 'line-through text-slate-500' : 'text-slate-200'"
+                    >
+                      {{ g.text }}
+                    </label>
+                    <div class="flex items-center gap-1.5 flex-wrap mt-1">
+                      <span :class="priorityBadgeClass(g.priority)">
+                        {{ formatPriority(g.priority) }}
+                      </span>
+                      <span :class="tagBadgeClass(g.tag)">
+                        {{ g.tag === 'big_move' ? 'Big Move' : 'Personal' }}
+                      </span>
+                      <span
+                        v-if="g.tag === 'personal' && adventureName(g.adventureId)"
+                        class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-purple-950/70 text-purple-300 border border-purple-800/60"
+                      >
+                        ✨ {{ adventureName(g.adventureId) }}
+                      </span>
+                    </div>
+                  </template>
                 </div>
               </div>
 
-              <!-- Actions: Return to list (only when active), Edit, Remove -->
+              <!-- Actions: Return to list (only when active), Edit, Remove (only when active) -->
               <div class="flex items-center gap-1 shrink-0">
                 <button
                   v-if="g.status !== 'done'"
@@ -342,6 +574,7 @@
                   ✎
                 </button>
                 <button
+                  v-if="g.status !== 'done'"
                   type="button"
                   @click="confirmRemove(g.id)"
                   class="text-slate-400 hover:text-red-400 p-1.5 text-sm rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400 transition-colors"
@@ -355,104 +588,253 @@
           </div>
         </div>
 
-        <!-- Section 2: Goal List (Backlog) -->
+        <!-- Section 2: Goal List (Backlog - Collapsible, Searchable, Shorter Scroll Area) -->
         <div
           id="goal-backlog-section"
-          class="bg-slate-800 rounded-2xl shadow-xl p-6 border border-slate-700 space-y-4"
+          class="bg-slate-800 rounded-2xl shadow-xl border border-slate-700 overflow-hidden"
         >
-          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <!-- Collapsible Header -->
+          <button
+            type="button"
+            :aria-expanded="showGoalList"
+            @click="showGoalList = !showGoalList"
+            class="w-full p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-left hover:bg-slate-750 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+          >
             <div>
-              <h2 class="text-lg sm:text-xl font-bold text-white">Goal List</h2>
-              <p class="text-xs sm:text-sm text-slate-400 mt-0.5">
+              <div class="flex items-center gap-2.5 flex-wrap">
+                <h2 class="text-lg sm:text-xl font-bold text-white">Goal List</h2>
+                <span class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-900 border border-slate-700 text-slate-300">
+                  {{ backlogGoals.length }} in list
+                </span>
+                <span
+                  class="text-xs font-semibold px-2.5 py-0.5 rounded-full border"
+                  :class="canAddCurrentYearGoal ? 'bg-indigo-950/60 border-indigo-800 text-indigo-300' : 'bg-amber-950/60 border-amber-700 text-amber-300'"
+                >
+                  {{ currentYearCount }} / {{ MAX_GOALS_PER_YEAR }} goals in {{ currentYear }}
+                </span>
+              </div>
+              <p class="text-xs sm:text-sm text-slate-400 mt-1">
                 Your backlog of goals. Pick goals from here to work on in {{ currentQuarterLabel }}.
               </p>
             </div>
-            <div class="text-xs sm:text-sm font-semibold text-slate-400">
-              {{ backlogGoals.length }} {{ backlogGoals.length === 1 ? 'goal' : 'goals' }} in list
+            <div class="flex items-center gap-2 text-slate-400 text-sm font-medium shrink-0">
+              <span>{{ showGoalList ? 'Hide' : 'Show' }}</span>
+              <span class="transition-transform duration-200 text-xs" :class="{ 'rotate-180': showGoalList }">▼</span>
             </div>
-          </div>
+          </button>
 
-          <!-- Add Goal Form -->
-          <form @submit.prevent="addBacklogGoal" class="flex items-center gap-2">
-            <input
-              type="text"
-              v-model="newGoalText"
-              placeholder="Add a goal to your list..."
-              aria-label="Add a goal to your list"
-              class="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
-            />
-            <button
-              type="submit"
-              class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold rounded-xl shadow transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 shrink-0"
-            >
-              Add
-            </button>
-          </form>
-
-          <!-- Empty Backlog Notice -->
-          <div
-            v-if="backlogGoals.length === 0"
-            class="py-6 text-center text-sm text-slate-400 bg-slate-900/50 rounded-xl border border-slate-700/60"
-          >
-            Your Goal List is empty. Use the box above to add goals.
-          </div>
-
-          <!-- Backlog Items -->
-          <div v-else class="space-y-2">
+          <div v-if="showGoalList" class="px-6 pb-6 pt-2 border-t border-slate-700/60 space-y-4">
+            <!-- Cap Reached Warning -->
             <div
-              v-for="g in backlogGoals"
-              :key="g.id"
-              class="flex items-start justify-between gap-3 p-2.5 rounded-xl bg-slate-900/50 hover:bg-slate-750 border border-slate-700/50 transition-colors"
+              v-if="!canAddCurrentYearGoal"
+              class="p-3 rounded-xl bg-amber-950/50 border border-amber-700/70 text-xs text-amber-200"
             >
-              <div class="min-w-0 flex-1 py-0.5">
-                <input
-                  v-if="editingId === g.id"
-                  type="text"
-                  v-model="editingText"
-                  :ref="setEditInputRef"
-                  @keydown.enter.prevent="saveEdit(g.id)"
-                  @keydown.esc.prevent="cancelEdit"
-                  @blur="onEditBlur(g.id)"
-                  aria-label="Edit goal"
-                  class="w-full bg-slate-900 border border-indigo-500 rounded-lg px-2.5 py-1 text-sm text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                />
-                <span
-                  v-else
-                  class="text-sm text-slate-200 block break-words"
-                >
-                  {{ g.text }}
-                </span>
-              </div>
+              You have reached the {{ MAX_GOALS_PER_YEAR }}-goal limit for {{ currentYear }} ({{ currentYearCount }} / {{ MAX_GOALS_PER_YEAR }}). Remove an unfinished goal to free a spot in {{ currentYear }}.
+            </div>
 
-              <!-- Actions: Pick for Quarter, Edit, Remove -->
-              <div class="flex items-center gap-1 shrink-0">
+            <!-- Add Goal Form -->
+            <form @submit.prevent="addBacklogGoal" class="space-y-2.5 bg-slate-900/50 p-3.5 rounded-xl border border-slate-700/60">
+              <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                <input
+                  type="text"
+                  v-model="newGoalText"
+                  :disabled="!canAddCurrentYearGoal"
+                  placeholder="Add a goal to your list..."
+                  aria-label="Add a goal to your list"
+                  class="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed"
+                />
                 <button
-                  type="button"
-                  @click="pickForQuarter(g.id)"
-                  class="px-2.5 py-1 bg-indigo-600/20 hover:bg-indigo-600 text-indigo-300 hover:text-white border border-indigo-500/40 rounded-lg text-xs font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
-                  :aria-label="'Pick goal for ' + currentQuarterLabel"
-                  :title="'Pick for ' + currentQuarterLabel"
+                  type="submit"
+                  :disabled="!canAddCurrentYearGoal"
+                  class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-700 disabled:text-slate-400 text-white text-sm font-semibold rounded-xl shadow transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 shrink-0 disabled:cursor-not-allowed"
                 >
-                  + {{ currentQuarterLabel }}
+                  Add
                 </button>
-                <button
-                  type="button"
-                  @click="startEdit(g)"
-                  class="text-slate-400 hover:text-indigo-400 p-1.5 text-sm rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 transition-colors"
-                  aria-label="Edit goal"
-                  title="Edit goal"
-                >
-                  ✎
-                </button>
-                <button
-                  type="button"
-                  @click="confirmRemove(g.id)"
-                  class="text-slate-400 hover:text-red-400 p-1.5 text-sm rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400 transition-colors"
-                  aria-label="Remove goal"
-                  title="Remove goal"
-                >
-                  ✕
-                </button>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <div class="flex items-center gap-1.5">
+                  <label class="text-xs text-slate-400">Priority:</label>
+                  <select
+                    v-model="newGoalPriority"
+                    :disabled="!canAddCurrentYearGoal"
+                    aria-label="New goal priority"
+                    class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-slate-200 focus:outline-none"
+                  >
+                    <option value="high">High</option>
+                    <option value="medium">Medium</option>
+                    <option value="low">Low</option>
+                  </select>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <label class="text-xs text-slate-400">Tag:</label>
+                  <select
+                    v-model="newGoalTag"
+                    :disabled="!canAddCurrentYearGoal"
+                    aria-label="New goal tag"
+                    class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-slate-200 focus:outline-none"
+                  >
+                    <option value="personal">Personal</option>
+                    <option value="big_move">Big Move</option>
+                  </select>
+                </div>
+                <div v-if="newGoalTag === 'personal' && plan.adventures.length > 0" class="flex items-center gap-1.5">
+                  <label class="text-xs text-slate-400">Mini Adventure:</label>
+                  <select
+                    v-model="newGoalAdventureId"
+                    :disabled="!canAddCurrentYearGoal"
+                    aria-label="New goal mini adventure"
+                    class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-slate-200 focus:outline-none"
+                  >
+                    <option value="">None</option>
+                    <option v-for="adv in plan.adventures" :key="adv.id" :value="adv.id">
+                      {{ adv.name }}
+                    </option>
+                  </select>
+                </div>
+              </div>
+            </form>
+
+            <!-- Search Input -->
+            <div v-if="backlogGoals.length > 0">
+              <input
+                type="search"
+                v-model="searchQuery"
+                placeholder="Search Goal List..."
+                aria-label="Search Goal List"
+                class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+              />
+            </div>
+
+            <!-- Empty Backlog Notice -->
+            <div
+              v-if="filteredBacklogGoals.length === 0"
+              class="py-6 text-center text-sm text-slate-400 bg-slate-900/50 rounded-xl border border-slate-700/60"
+            >
+              <template v-if="backlogGoals.length === 0">
+                Your Goal List is empty. Use the box above to add goals.
+              </template>
+              <template v-else>
+                No goals in your list match your search or filter.
+              </template>
+            </div>
+
+            <!-- Backlog Items (Shorter Scrollable Area) -->
+            <div v-else class="max-h-80 overflow-y-auto pr-1 space-y-2">
+              <div
+                v-for="g in filteredBacklogGoals"
+                :key="g.id"
+                class="flex items-start justify-between gap-3 p-2.5 rounded-xl bg-slate-900/50 hover:bg-slate-750 border border-slate-700/50 transition-colors"
+              >
+                <div class="min-w-0 flex-1 py-0.5">
+                  <!-- Inline Edit Form -->
+                  <div v-if="editingId === g.id" class="space-y-2">
+                    <input
+                      type="text"
+                      v-model="editingText"
+                      :ref="setEditInputRef"
+                      @keydown.enter.prevent="saveEdit(g.id)"
+                      @keydown.esc.prevent="cancelEdit"
+                      aria-label="Edit goal"
+                      class="w-full bg-slate-900 border border-indigo-500 rounded-lg px-2.5 py-1 text-sm text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                    />
+                    <div class="flex flex-wrap items-center gap-2">
+                      <select
+                        v-model="editingPriority"
+                        aria-label="Edit goal priority"
+                        class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-200 focus:outline-none"
+                      >
+                        <option value="high">High Priority</option>
+                        <option value="medium">Medium Priority</option>
+                        <option value="low">Low Priority</option>
+                      </select>
+                      <select
+                        v-model="editingTag"
+                        aria-label="Edit goal tag"
+                        class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-200 focus:outline-none"
+                      >
+                        <option value="personal">Personal</option>
+                        <option value="big_move">Big Move</option>
+                      </select>
+                      <select
+                        v-if="editingTag === 'personal' && plan.adventures.length > 0"
+                        v-model="editingGoalAdventureId"
+                        aria-label="Edit goal mini adventure"
+                        class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-200 focus:outline-none"
+                      >
+                        <option value="">No mini adventure</option>
+                        <option v-for="adv in plan.adventures" :key="adv.id" :value="adv.id">
+                          {{ adv.name }}
+                        </option>
+                      </select>
+                      <button
+                        type="button"
+                        @click="saveEdit(g.id)"
+                        class="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold rounded-lg"
+                      >
+                        Save
+                      </button>
+                      <button
+                        type="button"
+                        @click="cancelEdit"
+                        class="px-2.5 py-1 bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs rounded-lg"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+
+                  <!-- Display Mode -->
+                  <template v-else>
+                    <span class="text-sm text-slate-200 block break-words">
+                      {{ g.text }}
+                    </span>
+                    <div class="flex items-center gap-1.5 flex-wrap mt-1">
+                      <span :class="priorityBadgeClass(g.priority)">
+                        {{ formatPriority(g.priority) }}
+                      </span>
+                      <span :class="tagBadgeClass(g.tag)">
+                        {{ g.tag === 'big_move' ? 'Big Move' : 'Personal' }}
+                      </span>
+                      <span
+                        v-if="g.tag === 'personal' && adventureName(g.adventureId)"
+                        class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-purple-950/70 text-purple-300 border border-purple-800/60"
+                      >
+                        ✨ {{ adventureName(g.adventureId) }}
+                      </span>
+                    </div>
+                  </template>
+                </div>
+
+                <!-- Actions: Pick for Quarter, Edit, Remove -->
+                <div class="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    @click="pickForQuarter(g.id)"
+                    class="px-2.5 py-1 bg-indigo-600/20 hover:bg-indigo-600 text-indigo-300 hover:text-white border border-indigo-500/40 rounded-lg text-xs font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+                    :aria-label="'Pick goal for ' + currentQuarterLabel"
+                    :title="'Pick for ' + currentQuarterLabel"
+                  >
+                    + {{ currentQuarterLabel }}
+                  </button>
+                  <button
+                    type="button"
+                    @click="startEdit(g)"
+                    class="text-slate-400 hover:text-indigo-400 p-1.5 text-sm rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 transition-colors"
+                    aria-label="Edit goal"
+                    title="Edit goal"
+                  >
+                    ✎
+                  </button>
+                  <button
+                    type="button"
+                    @click="confirmRemove(g.id)"
+                    class="text-slate-400 hover:text-red-400 p-1.5 text-sm rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400 transition-colors"
+                    aria-label="Remove goal"
+                    title="Remove goal"
+                  >
+                    ✕
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -518,7 +900,7 @@
 <script setup>
 import { ref, computed, watch, nextTick } from 'vue'
 import { useAuthStore } from '@/stores/auth'
-import { usePlanStore } from '@/stores/plan'
+import { usePlanStore, MAX_GOALS_PER_YEAR } from '@/stores/plan'
 import { useDebtPlanStore } from '@/stores/debtPlan'
 
 const authStore = useAuthStore()
@@ -534,21 +916,50 @@ watch(
 )
 
 const now = new Date()
+const currentYear = now.getFullYear()
 const currentQuarterNum = Math.floor(now.getMonth() / 3) + 1
-const currentQuarterId = `${now.getFullYear()}-Q${currentQuarterNum}`
-const currentQuarterLabel = `Q${currentQuarterNum} ${now.getFullYear()}`
+const currentQuarterId = `${currentYear}-Q${currentQuarterNum}`
+const currentQuarterLabel = `Q${currentQuarterNum} ${currentYear}`
 
 const canEditDestination = computed(() =>
   debtPlanStore.initialized && !debtPlanStore.loading && !debtPlanStore.loadError
 )
 
+const currentYearCount = computed(() => plan.yearGoalCount(currentYear))
+const canAddCurrentYearGoal = computed(() => plan.canAddGoalForYear(currentYear))
+
+const selectedFilter = ref('all')
+const searchQuery = ref('')
+const showGoalList = ref(true)
+const showPastQuarters = ref(false)
+
+function matchesFilter(goal) {
+  if (selectedFilter.value === 'all') return true
+  if (selectedFilter.value === 'big_move') return goal.tag === 'big_move'
+  if (selectedFilter.value === 'personal') return goal.tag !== 'big_move'
+  if (selectedFilter.value.startsWith('adv:')) {
+    const advId = selectedFilter.value.slice(4)
+    return goal.tag !== 'big_move' && goal.adventureId === advId
+  }
+  return true
+}
+
 const backlogGoals = computed(() => plan.backlogGoals)
+const filteredBacklogGoals = computed(() => {
+  const q = searchQuery.value.trim().toLowerCase()
+  return backlogGoals.value.filter(g => {
+    if (!matchesFilter(g)) return false
+    if (q && !(g.text || '').toLowerCase().includes(q)) return false
+    return true
+  })
+})
+
 const quarterGoals = computed(() => plan.goalsForQuarter(currentQuarterId))
+const filteredQuarterGoals = computed(() => quarterGoals.value.filter(matchesFilter))
 const activeQuarterGoals = computed(() => plan.activeGoalsForQuarter(currentQuarterId))
 const doneQuarterGoals = computed(() => plan.doneGoalsForQuarter(currentQuarterId))
 const reviewQuarters = computed(() => plan.reviewQuarters(currentQuarterId))
 const pastQuarters = computed(() => plan.pastQuarters(currentQuarterId))
-const showPastQuarters = ref(false)
 
 const quarterPct = computed(() => {
   const total = quarterGoals.value.length
@@ -562,15 +973,116 @@ function formatMonth(ym) {
   return new Date(y, m - 1, 1).toLocaleString('en-US', { month: 'short', year: 'numeric' })
 }
 
+function formatFullDate(ymd) {
+  if (!ymd) return ''
+  const parts = ymd.split('-').map(Number)
+  if (parts.length === 3 && !parts.some(isNaN)) {
+    return new Date(parts[0], parts[1] - 1, parts[2]).toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric'
+    })
+  }
+  return formatMonth(ymd)
+}
+
+function adventureName(adventureId) {
+  if (!adventureId) return ''
+  const found = plan.adventures.find(a => a.id === adventureId)
+  return found ? found.name : ''
+}
+
+function formatPriority(priority) {
+  if (priority === 'high') return 'High'
+  if (priority === 'low') return 'Low'
+  return 'Medium'
+}
+
+function priorityBadgeClass(priority) {
+  if (priority === 'high') {
+    return 'inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-rose-950/70 text-rose-300 border border-rose-800/60'
+  }
+  if (priority === 'low') {
+    return 'inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-slate-800 text-slate-400 border border-slate-700'
+  }
+  return 'inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-amber-950/60 text-amber-300 border border-amber-800/60'
+}
+
+function tagBadgeClass(tag) {
+  if (tag === 'big_move') {
+    return 'inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-indigo-950/70 text-indigo-300 border border-indigo-800/60'
+  }
+  return 'inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-teal-950/60 text-teal-300 border border-teal-800/60'
+}
+
 async function retryLoad() {
   await Promise.all([plan.initialize(), debtPlanStore.initialize()])
 }
 
+// Mini Adventures form & edit state
+const newAdventureName = ref('')
+const newAdventureDate = ref('')
+const editingAdventureId = ref(null)
+const editingAdventureName = ref('')
+const editingAdventureDate = ref('')
+
+function addAdventure() {
+  if (plan.addAdventure(newAdventureName.value, newAdventureDate.value)) {
+    newAdventureName.value = ''
+    newAdventureDate.value = ''
+  }
+}
+
+function startAdventureEdit(adv) {
+  editingAdventureId.value = adv.id
+  editingAdventureName.value = adv.name
+  editingAdventureDate.value = adv.targetDate || ''
+}
+
+function saveAdventureEdit(id) {
+  if (editingAdventureId.value !== id) return
+  const trimmed = (editingAdventureName.value || '').trim()
+  if (trimmed) {
+    plan.updateAdventure(id, { name: trimmed, targetDate: editingAdventureDate.value })
+  }
+  editingAdventureId.value = null
+  editingAdventureName.value = ''
+  editingAdventureDate.value = ''
+}
+
+function cancelAdventureEdit() {
+  editingAdventureId.value = null
+  editingAdventureName.value = ''
+  editingAdventureDate.value = ''
+}
+
+function confirmRemoveAdventure(id) {
+  if (window.confirm('Remove this mini adventure? Goals linked to it will be kept as Personal goals.')) {
+    if (selectedFilter.value === `adv:${id}`) {
+      selectedFilter.value = 'all'
+    }
+    if (newGoalAdventureId.value === id) {
+      newGoalAdventureId.value = ''
+    }
+    plan.removeAdventure(id)
+  }
+}
+
+// Add Goal state
 const newGoalText = ref('')
+const newGoalPriority = ref('medium')
+const newGoalTag = ref('personal')
+const newGoalAdventureId = ref('')
 const showReplacementPrompt = ref(false)
 
 function addBacklogGoal() {
-  if (plan.addGoal(newGoalText.value)) {
+  const added = plan.addGoal({
+    text: newGoalText.value,
+    priority: newGoalPriority.value,
+    tag: newGoalTag.value,
+    adventureId: newGoalTag.value === 'personal' ? (newGoalAdventureId.value || null) : null
+  })
+  if (added) {
     newGoalText.value = ''
   }
 }
@@ -592,23 +1104,31 @@ function onToggleDone(goal) {
 
 function scrollToBacklog() {
   showReplacementPrompt.value = false
-  const el = document.getElementById('goal-backlog-section')
-  if (el) el.scrollIntoView({ behavior: 'smooth' })
+  showGoalList.value = true
+  nextTick(() => {
+    const el = document.getElementById('goal-backlog-section')
+    if (el) el.scrollIntoView({ behavior: 'smooth' })
+  })
 }
 
+// Goal Edit state
 const editingId = ref(null)
 const editingText = ref('')
+const editingPriority = ref('medium')
+const editingTag = ref('personal')
+const editingGoalAdventureId = ref('')
 let editInputEl = null
-let cancelingEdit = false
 
 function setEditInputRef(el) {
   editInputEl = el
 }
 
 function startEdit(goal) {
-  cancelingEdit = false
   editingId.value = goal.id
   editingText.value = goal.text
+  editingPriority.value = goal.priority || 'medium'
+  editingTag.value = goal.tag || 'personal'
+  editingGoalAdventureId.value = goal.adventureId || ''
   nextTick(() => {
     if (editInputEl) {
       editInputEl.focus()
@@ -621,24 +1141,20 @@ function saveEdit(id) {
   if (editingId.value !== id) return
   const trimmed = (editingText.value || '').trim()
   if (trimmed) {
-    plan.updateGoal(id, trimmed)
+    plan.updateGoal(id, {
+      text: trimmed,
+      priority: editingPriority.value,
+      tag: editingTag.value,
+      adventureId: editingTag.value === 'personal' ? (editingGoalAdventureId.value || null) : null
+    })
   }
   editingId.value = null
   editingText.value = ''
 }
 
 function cancelEdit() {
-  cancelingEdit = true
   editingId.value = null
   editingText.value = ''
-}
-
-function onEditBlur(id) {
-  if (cancelingEdit) {
-    cancelingEdit = false
-    return
-  }
-  saveEdit(id)
 }
 
 function confirmRemove(id) {

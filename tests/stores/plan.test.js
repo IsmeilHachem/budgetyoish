@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { usePlanStore, compareQuarterIds } from '@/stores/plan'
+import { usePlanStore, compareQuarterIds, MAX_GOALS_PER_YEAR } from '@/stores/plan'
 import { useAuthStore } from '@/stores/auth'
 import { supabase } from '@/utils/supabase'
 
@@ -62,6 +62,7 @@ describe('Plan Store (goal_plan)', () => {
     expect(store.initialized).toBe(true)
     expect(store.loadError).toBe(false)
     expect(store.goals).toEqual([])
+    expect(store.adventures).toEqual([])
     expect(JSON.parse(localStorage.getItem('budgetish-spain-plan'))).toEqual({ done: { old: true } })
   })
 
@@ -75,13 +76,14 @@ describe('Plan Store (goal_plan)', () => {
     expect(store.loadError).toBe(true)
     expect(store.initialized).toBe(false)
     expect(store.addGoal('Should not add')).toBeNull()
+    expect(store.addAdventure('Should not add')).toBeNull()
     expect(localStorage.getItem('budgetish-goal-plan')).toBeNull()
 
     vi.advanceTimersByTime(500)
     expect(supabase.from('user_data').upsert).not.toHaveBeenCalled()
   })
 
-  it('addGoal, updateGoal, removeGoal manage backlog goals and persist to goal_plan', async () => {
+  it('addGoal, updateGoal, removeGoal manage backlog goals and persist to goal_plan with default Personal tag', async () => {
     const chain = supabase.from('user_data').select('data')
     chain.maybeSingle.mockResolvedValueOnce({ data: null, error: null })
 
@@ -94,6 +96,8 @@ describe('Plan Store (goal_plan)', () => {
     const g1 = store.addGoal('First goal')
     const g2 = store.addGoal('Second goal')
     expect(g1.id).not.toBe(g2.id)
+    expect(g1.tag).toBe('personal')
+    expect(g1.priority).toBe('medium')
     expect(store.backlogGoals).toHaveLength(2)
 
     expect(store.updateGoal(g1.id, '  Updated first goal  ')).toBe(true)
@@ -112,47 +116,167 @@ describe('Plan Store (goal_plan)', () => {
       expect.objectContaining({
         user_id: 'test-user-id',
         data_type: 'goal_plan',
-        data: { goals: store.goals }
+        data: { goals: store.goals, adventures: [] }
       }),
       { onConflict: 'user_id,data_type' }
     )
   })
 
-  it('activateGoal, toggleGoalDone, and returnToBacklog transition goal status without auto-filling', async () => {
+  it('refuses to remove or return completed goals to backlog, and sorts active above completed by priority', async () => {
     const chain = supabase.from('user_data').select('data')
     chain.maybeSingle.mockResolvedValueOnce({ data: null, error: null })
 
     const store = usePlanStore()
     await store.initialize()
 
-    const g1 = store.addGoal('Goal 1')
-    const g2 = store.addGoal('Goal 2')
+    const gLow = store.addGoal({ text: 'Low active', priority: 'low', quarterId: '2027-Q1' })
+    const gHighDone = store.addGoal({ text: 'High done', priority: 'high', quarterId: '2027-Q1' })
+    const gHighActive = store.addGoal({ text: 'High active', priority: 'high', quarterId: '2027-Q1' })
+    const gMedActive = store.addGoal({ text: 'Med active', priority: 'medium', quarterId: '2027-Q1' })
 
-    expect(store.activateGoal(g1.id, '2026-Q4')).toBe(true)
-    expect(store.activeGoalsForQuarter('2026-Q4')).toHaveLength(1)
-    expect(store.backlogGoals).toHaveLength(1)
+    store.toggleGoalDone(gHighDone.id, '2027-Q1')
 
-    expect(store.toggleGoalDone(g1.id, '2026-Q4')).toBe(true)
-    expect(store.doneGoalsForQuarter('2026-Q4')).toHaveLength(1)
-    expect(store.activeGoalsForQuarter('2026-Q4')).toHaveLength(0)
-    // g2 stays in backlog (no auto-replacement)
-    expect(store.backlogGoals.map(g => g.id)).toEqual([g2.id])
+    // Completed goal cannot be removed or returned to backlog
+    expect(store.removeGoal(gHighDone.id)).toBe(false)
+    expect(store.returnToBacklog(gHighDone.id)).toBe(false)
 
-    expect(store.returnToBacklog(g1.id)).toBe(true)
-    expect(store.goalsForQuarter('2026-Q4')).toHaveLength(0)
-    expect(store.backlogGoals).toHaveLength(2)
+    // Unfinished goals sort above completed goals, each group High -> Medium -> Low
+    const sorted = store.goalsForQuarter('2027-Q1')
+    expect(sorted.map(g => g.id)).toEqual([
+      gHighActive.id,
+      gMedActive.id,
+      gLow.id,
+      gHighDone.id
+    ])
   })
 
-  it('resetState clears in-memory state and cancels pending saves on account switch', async () => {
+  it('manages mini adventures and detaches goals without deleting them when a mini adventure is deleted', async () => {
+    const chain = supabase.from('user_data').select('data')
+    chain.maybeSingle.mockResolvedValueOnce({ data: null, error: null })
+
+    const store = usePlanStore()
+    await store.initialize()
+
+    const adv = store.addAdventure('Surfing Trip', '2027-07-15')
+    expect(adv).toBeTruthy()
+    expect(adv.targetDate).toBe('2027-07-15')
+
+    const goal = store.addGoal({
+      text: 'Book surfboard rental',
+      tag: 'personal',
+      adventureId: adv.id,
+      priority: 'high'
+    })
+    expect(goal.adventureId).toBe(adv.id)
+
+    expect(store.removeAdventure(adv.id)).toBe(true)
+    expect(store.adventures).toEqual([])
+    // Goal still exists, keeps 'personal' tag, adventureId cleared to null
+    expect(store.goals).toHaveLength(1)
+    expect(store.goals[0].id).toBe(goal.id)
+    expect(store.goals[0].tag).toBe('personal')
+    expect(store.goals[0].adventureId).toBeNull()
+  })
+
+  it('enforces 50-goal annual cap and frees a spot when an unfinished goal is removed', async () => {
+    vi.setSystemTime(new Date(2027, 0, 10, 12, 0, 0))
+    const existing = Array.from({ length: MAX_GOALS_PER_YEAR }, (_, i) => ({
+      id: `g-${i}`,
+      text: `Goal ${i}`,
+      status: i === 0 ? 'done' : 'backlog',
+      quarterId: i === 0 ? '2027-Q1' : null,
+      createdAt: '2027-01-01T00:00:00.000Z',
+      completedAt: i === 0 ? '2027-01-02T00:00:00.000Z' : null,
+      tag: 'personal',
+      adventureId: null,
+      priority: 'medium',
+      year: 2027
+    }))
+
+    const chain = supabase.from('user_data').select('data')
+    chain.maybeSingle.mockResolvedValueOnce({ data: { data: { goals: existing, adventures: [] } }, error: null })
+
+    const store = usePlanStore()
+    await store.initialize()
+
+    expect(store.yearGoalCount(2027)).toBe(50)
+    expect(store.canAddGoalForYear(2027)).toBe(false)
+    expect(store.addGoal('51st goal')).toBeNull()
+
+    // Removing an unfinished goal frees a spot
+    expect(store.removeGoal('g-1')).toBe(true)
+    expect(store.yearGoalCount(2027)).toBe(49)
+    expect(store.canAddGoalForYear(2027)).toBe(true)
+    expect(store.addGoal('New 50th goal')).toBeTruthy()
+  })
+
+  it('backfills missing year once on load and a saved year stays the same when loaded in a later year', async () => {
+    // Load in 2027 with a legacy goal missing "year"
+    vi.setSystemTime(new Date(2027, 5, 1, 12, 0, 0))
+    const chain = supabase.from('user_data').select('data')
+    chain.maybeSingle.mockResolvedValueOnce({
+      data: {
+        data: {
+          goals: [
+            {
+              id: 'legacy-1',
+              text: 'Legacy unfinished goal',
+              status: 'backlog',
+              quarterId: null,
+              createdAt: '2027-01-01T00:00:00.000Z',
+              completedAt: null
+            }
+          ]
+        }
+      },
+      error: null
+    })
+
+    const store = usePlanStore()
+    await store.initialize()
+
+    expect(store.goals[0].year).toBe(2027)
+    expect(store.goals[0].tag).toBe('personal')
+    expect(store.goals[0].priority).toBe('medium')
+
+    // Saved immediately after load so the year is persisted
+    vi.advanceTimersByTime(500)
+    expect(supabase.from('user_data').upsert).toHaveBeenCalledTimes(1)
+    const savedGoals = supabase.from('user_data').upsert.mock.calls[0][0].data.goals
+    expect(savedGoals[0].year).toBe(2027)
+
+    // Now advance calendar to 2028 and load the saved payload in a fresh store
+    vi.setSystemTime(new Date(2028, 1, 1, 12, 0, 0))
+    vi.clearAllMocks()
+    setActivePinia(createPinia())
+    useAuthStore.mockReturnValue(mockAuth)
+
+    chain.maybeSingle.mockResolvedValueOnce({
+      data: { data: { goals: savedGoals, adventures: [] } },
+      error: null
+    })
+
+    const store2028 = usePlanStore()
+    await store2028.initialize()
+
+    // The saved year (2027) stays 2027 and does NOT change to 2028
+    expect(store2028.goals[0].year).toBe(2027)
+    vi.advanceTimersByTime(500)
+    expect(supabase.from('user_data').upsert).not.toHaveBeenCalled()
+  })
+
+  it('resetState clears in-memory goals and adventures and cancels pending saves on account switch', async () => {
     const chain = supabase.from('user_data').select('data')
     chain.maybeSingle.mockResolvedValueOnce({ data: null, error: null })
 
     const store = usePlanStore()
     await store.initialize()
     store.addGoal('User 1 goal')
+    store.addAdventure('User 1 adventure')
 
     store.resetState()
     expect(store.goals).toEqual([])
+    expect(store.adventures).toEqual([])
     expect(store.initialized).toBe(false)
     expect(store.loadedUserId).toBeNull()
 
